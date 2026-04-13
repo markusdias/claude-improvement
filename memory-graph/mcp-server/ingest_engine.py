@@ -20,7 +20,7 @@ import re
 @dataclass
 class Memory:
     """Represents a single memory extracted from project sources"""
-    type: str  # decision, pattern, warning, context, technology, learning
+    type: str  # decision, pattern, warning, context, technology, learning, invariant
     title: str  # Brief title
     content: str  # Full text
     tags: List[str]  # Domain tags (auth, api, deploy, etc)
@@ -126,6 +126,13 @@ class GitAnalyzer:
         'memory leak', 'null pointer', 'undefined is not', 'blocked',
     ]
 
+    # Keywords in fix commits that indicate prescriptive rules (invariants)
+    _INVARIANT_KEYWORDS = [
+        'agora:', 'now:', 'deve:', 'must:', 'sempre', 'always',
+        'nunca', 'never', 'antes de', 'before', 'após', 'after',
+        'prevent', 'impede', 'garantir', 'ensure', 'validar', 'validate',
+    ]
+
     def _parse_commit(self, commit: Dict) -> Optional[Memory]:
         """Convert commit to memory"""
         subject = commit['subject']
@@ -139,10 +146,16 @@ class GitAnalyzer:
                 commit_type = memory_type
                 break
 
-        # Elevate critical fix commits to 'warning' so they surface in warnings/issues.md
+        # Check for prescriptive rules (invariants) in fix commits
+        # These describe state that must be maintained, not just bugs that were fixed
         if commit_type == 'pattern' and subject.lower().startswith('fix:'):
             text_lower = full_text.lower()
-            if any(kw in text_lower for kw in self._CRITICAL_FIX_KEYWORDS):
+
+            # Check for invariant markers first (higher priority)
+            if any(kw in text_lower for kw in self._INVARIANT_KEYWORDS):
+                commit_type = 'invariant'
+            # Otherwise check for critical fix (warning)
+            elif any(kw in text_lower for kw in self._CRITICAL_FIX_KEYWORDS):
                 commit_type = 'warning'
 
         # Extract domains from subject + body

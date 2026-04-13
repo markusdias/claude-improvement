@@ -189,6 +189,69 @@ class BootstrapCompiler:
         return min(score, 1.0)
 
 
+def _inject_wiki_pointer(project_path: Path, domains: Dict[str, int], wiki_generated: bool) -> None:
+    """
+    Inject wiki usage instructions into CLAUDE.md of target project.
+    Creates file if it doesn't exist, updates existing Knowledge Base section.
+
+    Args:
+        project_path: Path to target project root
+        domains: Dict of detected domains {domain: count}
+        wiki_generated: Whether wiki was actually generated
+    """
+    if not wiki_generated or not domains:
+        return
+
+    claude_md_path = project_path / 'CLAUDE.md'
+
+    # Build Knowledge Base block
+    domains_list = ', '.join(sorted(domains.keys()))
+    wiki_block = f"""## Knowledge Base (wiki/)
+<!-- MEMORYGRAPH:START — não edite manualmente, atualizado pelo bootstrap -->
+Este projeto tem contexto semântico gerado automaticamente em `wiki/`.
+
+Antes de qualquer tarefa significativa:
+1. `wiki/warnings/issues.md` — bugs críticos conhecidos (ler sempre)
+2. `wiki/index.md` — mapa de domínios
+3. Domínios disponíveis: {domains_list}
+
+Use `mcp__memorygraph__contextual_search` com palavras-chave da tarefa para contexto adicional.
+Última atualização: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+<!-- MEMORYGRAPH:END -->"""
+
+    try:
+        # If CLAUDE.md doesn't exist, create it
+        if not claude_md_path.exists():
+            content = f"# Instruções do Projeto\n\n{wiki_block}\n"
+            claude_md_path.write_text(content, encoding='utf-8')
+            print(f"  ✓ Created CLAUDE.md with wiki pointer")
+            return
+
+        # If exists, update or insert Knowledge Base section
+        existing = claude_md_path.read_text(encoding='utf-8')
+
+        # Check if section already exists
+        if '<!-- MEMORYGRAPH:START' in existing:
+            # Replace existing block
+            start = existing.find('<!-- MEMORYGRAPH:START')
+            end = existing.find('<!-- MEMORYGRAPH:END -->') + len('<!-- MEMORYGRAPH:END -->')
+            if start != -1 and end > start:
+                updated = existing[:start] + wiki_block + existing[end:]
+                claude_md_path.write_text(updated, encoding='utf-8')
+                print(f"  ✓ Updated Knowledge Base section in CLAUDE.md")
+            return
+        else:
+            # Append new section
+            if not existing.endswith('\n'):
+                existing += '\n'
+            updated = existing + '\n' + wiki_block + '\n'
+            claude_md_path.write_text(updated, encoding='utf-8')
+            print(f"  ✓ Added Knowledge Base section to CLAUDE.md")
+
+    except Exception as e:
+        print(f"  ⚠️  Failed to inject wiki pointer into CLAUDE.md: {e}")
+
+
 def bootstrap_project(
     project_path: str,
     mode: str = "new",
@@ -374,6 +437,9 @@ def bootstrap_project(
     # Import memories into memorygraph MCP (memory.db) for Claude Code queries
     mcp_result = import_to_memorygraph(final_memories, relationships, project_id)
 
+    # Inject wiki pointer into CLAUDE.md (Gap 1)
+    _inject_wiki_pointer(project_path, domain_counts, wiki_generated)
+
     # Save bootstrap state for incremental sync
     try:
         # Get the latest commit hash from git memories
@@ -433,6 +499,7 @@ def import_to_memorygraph(memories: List[Memory], relationships: List[Dict], pro
         'decision': 'workflow',
         'pattern': 'code_pattern',
         'warning': 'problem',
+        'invariant': 'code_pattern',  # Prescriptive rules stored as patterns
         'context': 'general',
         'learning': 'solution',
         'technology': 'technology',
@@ -507,6 +574,34 @@ def _count_relationships_by_type(relationships: List[Dict]) -> Dict[str, int]:
         rel_type = rel['relationship_type']
         counts[rel_type] = counts.get(rel_type, 0) + 1
     return counts
+
+
+def _detect_stale_invariants(new_memories: List[Memory], existing_invariants: List[Memory]) -> None:
+    """
+    Detect if new commits modify areas covered by existing invariant rules.
+    If so, mark the invariant as potentially_stale.
+
+    Args:
+        new_memories: Newly ingested memories from sync
+        existing_invariants: Invariants from previous bootstrap (to be updated)
+    """
+    if not new_memories or not existing_invariants:
+        return
+
+    # Extract domains from new memories
+    new_domains = set()
+    for mem in new_memories:
+        for tag in mem.tags:
+            if tag not in ['git', 'readme', 'documentation', 'general', 'docs']:
+                new_domains.add(tag)
+                break
+
+    # Mark invariants in touched domains as potentially stale
+    for invariant in existing_invariants:
+        for tag in invariant.tags:
+            if tag in new_domains:
+                invariant.metadata['potentially_stale'] = True
+                break
 
 
 def sync_project(
@@ -631,17 +726,22 @@ def sync_project(
         new_state['memories_count'] = state.get('memories_count', 0) + len(deduplicated_new)
         save_bootstrap_state(str(project_path), new_state)
 
+        # 8. Import new memories to memorygraph MCP (Sprint 3 pendency fix)
+        mcp_result = import_to_memorygraph(deduplicated_new, relationships, project_id)
+
         duration = (datetime.now() - start_time).total_seconds()
 
         print(f"\n✅ Sync complete in {duration:.1f}s")
         print(f"✅ {len(deduplicated_new)} new memories ingested")
         print(f"✅ {len(relationships)} new relationships")
+        print(f"✅ MCP: {mcp_result.get('imported', 0)} memories imported to memory.db")
 
         return {
             'status': 'synced',
             'new_memories': deduplicated_new,
             'updated_concepts': updated_concepts,
             'new_relationships': relationships,
+            'mcp_result': mcp_result,
             'timestamp': datetime.now().isoformat(),
             'duration_seconds': round(duration, 1),
         }

@@ -4,12 +4,13 @@ Generates: index.md, log.md, concepts/*.md, entities/*.md, decisions/*.md, warni
 """
 
 import re
+import json
 from typing import List, Dict, Optional
 from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
 
-from ingest_engine import Memory
+from ingest_engine import Memory, GitAnalyzer
 
 
 class WikiGenerator:
@@ -48,6 +49,10 @@ class WikiGenerator:
         concepts = self._generate_concept_pages()
         wiki_files.update(concepts)
 
+        # Rules pages (invariants grouped by domain)
+        rules = self._generate_rules_pages()
+        wiki_files.update(rules)
+
         # Entity pages
         entities = self._generate_entity_pages()
         wiki_files.update(entities)
@@ -71,11 +76,17 @@ class WikiGenerator:
         (self.wiki_output_path / 'entities').mkdir(exist_ok=True)
         (self.wiki_output_path / 'decisions').mkdir(exist_ok=True)
         (self.wiki_output_path / 'warnings').mkdir(exist_ok=True)
+        (self.wiki_output_path / 'rules').mkdir(exist_ok=True)
 
         for filepath, content in wiki_files.items():
             full_path = self.wiki_output_path / filepath
             full_path.parent.mkdir(parents=True, exist_ok=True)
             full_path.write_text(content, encoding='utf-8')
+
+        # Generate file-map.json (Gap 4)
+        file_map = self._generate_file_map()
+        file_map_path = self.wiki_output_path / 'file-map.json'
+        file_map_path.write_text(json.dumps(file_map, indent=2), encoding='utf-8')
 
     def generate_incremental(self, new_memories: List[Memory]) -> List[str]:
         """
@@ -242,6 +253,78 @@ class WikiGenerator:
 
         return concept_files
 
+    # ============ Rules Pages ============
+
+    def _generate_rules_pages(self) -> Dict[str, str]:
+        """Generate rules pages (invariants grouped by domain)"""
+        rules_files = {}
+
+        # Group invariants by domain
+        invariant_memories = [m for m in self.memories if m.type == 'invariant']
+        if not invariant_memories:
+            return rules_files
+
+        # Group by domain
+        rules_by_domain = defaultdict(list)
+        for mem in invariant_memories:
+            # Use first non-source tag as domain
+            domain = None
+            for tag in mem.tags:
+                if tag not in self._SOURCE_TAGS:
+                    domain = self._normalize_tag(tag)
+                    break
+            if not domain:
+                domain = 'general'
+            rules_by_domain[domain].append(mem)
+
+        # Generate one rules page per domain
+        for domain, rules in rules_by_domain.items():
+            rules_files[f'rules/{domain}.md'] = self._generate_rules_page(domain, rules)
+
+        return rules_files
+
+    def _generate_rules_page(self, domain: str, rules: List[Memory]) -> str:
+        """Generate a rules page for a domain"""
+        # Sort by date (most recent first)
+        sorted_rules = sorted(
+            rules,
+            key=lambda m: m.metadata.get('date', ''),
+            reverse=True
+        )
+
+        lines = []
+
+        # Frontmatter
+        lines.append("---")
+        lines.append(f"tags: [rules, {domain}]")
+        lines.append(f"rules_count: {len(sorted_rules)}")
+        lines.append(f"updated: {datetime.now().strftime('%Y-%m-%d')}")
+        lines.append("---\n")
+
+        # Title
+        lines.append(f"# {domain.title()} — Rules & Invariants\n")
+        lines.append("Prescriptive rules that must be maintained in this domain.\n")
+
+        # Rules list
+        for i, rule in enumerate(sorted_rules, 1):
+            lines.append(f"## {i}. {rule.title}")
+            date_str = rule.metadata.get('date', 'Unknown').split(' ')[0] if 'date' in rule.metadata else 'Unknown'
+            lines.append(f"*Established:* {date_str} | *Hash:* `{rule.metadata.get('hash', '')[:8]}`\n")
+
+            # Content
+            lines.append(rule.content)
+            lines.append("")
+
+        # Summary
+        lines.append("## Summary\n")
+        lines.append(f"- **Total rules:** {len(sorted_rules)}")
+        lines.append(f"- **Domain:** {domain.title()}")
+        if sorted_rules:
+            latest_date = sorted_rules[0].metadata.get('date', 'Unknown').split(' ')[0]
+            lines.append(f"- **Last updated:** {latest_date}\n")
+
+        return '\n'.join(lines)
+
     def _generate_concept_page(self, domain: str, domain_memories: List[Memory]) -> str:
         """
         Generate a single concept page for a domain.
@@ -264,9 +347,14 @@ class WikiGenerator:
 
         # Frontmatter
         avg_confidence = sum(m.confidence for m in sorted_mems) / len(sorted_mems)
+
+        # Check if any memories are stale
+        stale_count = sum(1 for m in sorted_mems if m.metadata.get('potentially_stale', False))
+        stale_badge = f" (⚠️ {stale_count} potentially stale)" if stale_count else ""
+
         lines.append("---")
         lines.append(f"tags: [{domain}]")
-        lines.append(f"memories: {len(sorted_mems)}")
+        lines.append(f"memories: {len(sorted_mems)}{stale_badge}")
         lines.append(f"confidence: {avg_confidence:.2f}")
         lines.append(f"updated: {datetime.now().strftime('%Y-%m-%d')}")
         lines.append("---\n")
@@ -286,8 +374,26 @@ class WikiGenerator:
             confidence_badge = self._confidence_badge(mem.confidence)
             title = mem.title.replace('[', '\\[').replace(']', '\\]')
 
-            lines.append(f"### {i}. {title}")
-            lines.append(f"*Type:* `{mem.type}` | *Confidence:* {confidence_badge}\n")
+            # Mark stale memories
+            stale_marker = " ⚠️ [POTENTIALLY STALE]" if mem.metadata.get('potentially_stale', False) else ""
+
+            lines.append(f"### {i}. {title}{stale_marker}")
+
+            # Build metadata line
+            metadata_parts = [f"*Type:* `{mem.type}`", f"*Confidence:* {confidence_badge}"]
+
+            # Add established date if available
+            if 'date' in mem.metadata:
+                date_str = mem.metadata['date'].split(' ')[0]  # Extract YYYY-MM-DD
+                metadata_parts.append(f"*Established:* {date_str}")
+
+                # Add freshness badge if old
+                established_date = datetime.strptime(date_str, '%Y-%m-%d')
+                days_old = (datetime.now() - established_date).days
+                if days_old > 60:
+                    metadata_parts.append(f"⚠️ _última atualização há {days_old} dias_")
+
+            lines.append(" | ".join(metadata_parts) + "\n")
 
             # Include actual content (first ~300 chars or until first break)
             content_preview = self._extract_content_preview(mem.content, max_chars=300)
@@ -573,3 +679,51 @@ class WikiGenerator:
             return "🟡 medium"
         else:
             return "🔴 low"
+
+    def _generate_file_map(self) -> Dict:
+        """
+        Generate file-map.json: maps domains to wiki paths and file patterns.
+        Uses GitAnalyzer._DOMAIN_DEFINITIONS as source of truth.
+
+        Returns:
+            {
+              "generated_at": "2026-04-13T16:27:02",
+              "domains": {
+                "whatsapp": {
+                  "wiki_path": "wiki/concepts/whatsapp.md",
+                  "rules_path": "wiki/rules/whatsapp.md",
+                  "file_patterns": ["**/whatsapp/**", "**/*baileys*", ...]
+                }
+              }
+            }
+        """
+        file_map = {
+            "generated_at": datetime.now().isoformat(),
+            "domains": {}
+        }
+
+        # Get domain definitions from GitAnalyzer
+        domain_defs = GitAnalyzer._DOMAIN_DEFINITIONS
+
+        for domain, keywords in domain_defs:
+            # Convert keywords list to file patterns (common conventions)
+            file_patterns = []
+
+            # Add folder pattern (e.g., "whatsapp" → "**/whatsapp/**")
+            file_patterns.append(f"**/{domain}/**")
+
+            # Add keyword-based patterns (e.g., "baileys" → "**/*baileys*")
+            for keyword in keywords:
+                if keyword and not keyword.startswith(('**', '/')):
+                    pattern = f"**/*{keyword}*"
+                    if pattern not in file_patterns:
+                        file_patterns.append(pattern)
+
+            # Add to map
+            file_map["domains"][domain] = {
+                "wiki_path": f"wiki/concepts/{domain}.md",
+                "rules_path": f"wiki/rules/{domain}.md",
+                "file_patterns": file_patterns
+            }
+
+        return file_map
