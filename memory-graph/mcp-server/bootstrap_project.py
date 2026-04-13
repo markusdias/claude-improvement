@@ -4,11 +4,13 @@ Coordinates the entire bootstrap process for a project
 """
 
 import time
+import hashlib
 from typing import List, Dict, Optional
 from pathlib import Path
 from datetime import datetime
 
 from ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer, Memory
+from wiki_generator import WikiGenerator
 
 
 class BootstrapCompiler:
@@ -77,24 +79,28 @@ class BootstrapCompiler:
     def extract_relationships(self, memories: List[Memory]) -> List[Dict]:
         """
         Create relationships between memories (selective, not exhaustive)
-        Types: causal, context, learning, similarity
+        Types: context, learning, similarity, causal
         Only create meaningful relationships to avoid context explosion
         """
         relationships = []
 
         for i, mem_a in enumerate(memories):
-            # Only check against next 10-20 memories to avoid O(n²) explosion
-            for mem_b in memories[i+1:min(i+15, len(memories))]:
+            # Check against wider range (next 30) to catch more relationships
+            for mem_b in memories[i+1:min(i+30, len(memories))]:
                 rel_type = self._infer_relationship_type(mem_a, mem_b)
 
                 if rel_type:
-                    confidence = self._score_relationship(mem_a, mem_b)
+                    confidence = self._score_relationship(mem_a, mem_b, rel_type)
 
-                    # Only keep high-confidence relationships
-                    if confidence > 0.6:
+                    # Keep moderate-to-high confidence relationships
+                    if confidence > 0.55:
+                        # Generate stable ID using hash
+                        id_a = hashlib.md5(f"{mem_a.source}_{mem_a.title}".encode()).hexdigest()[:8]
+                        id_b = hashlib.md5(f"{mem_b.source}_{mem_b.title}".encode()).hexdigest()[:8]
+
                         relationship = {
-                            'source_id': f"{mem_a.source}_{mem_a.title[:20]}",
-                            'target_id': f"{mem_b.source}_{mem_b.title[:20]}",
+                            'source_id': id_a,
+                            'target_id': id_b,
                             'relationship_type': rel_type,
                             'confidence': confidence,
                             'description': f"{mem_a.title} → {rel_type} → {mem_b.title}"
@@ -104,39 +110,80 @@ class BootstrapCompiler:
         return relationships
 
     def _infer_relationship_type(self, mem_a: Memory, mem_b: Memory) -> Optional[str]:
-        """Infer relationship type between two memories (selective)"""
-
-        # Only same domain with overlap → context relationship
+        """Infer relationship type between two memories (check all types, selective)"""
         tags_overlap = set(mem_a.tags) & set(mem_b.tags)
-        if len(tags_overlap) >= 2:  # At least 2 overlapping tags
-            return 'context'
 
-        # Git → Doc memories → learning relationship
-        if mem_a.source == 'git' and mem_b.source == 'docs':
-            return 'learning'
+        # Priority 1: Learning (git → docs mapping)
+        if mem_a.source == 'git' and mem_b.source in ['docs', 'readme']:
+            if len(tags_overlap) >= 1:
+                return 'learning'
+        if mem_b.source == 'git' and mem_a.source in ['docs', 'readme']:
+            if len(tags_overlap) >= 1:
+                return 'learning'
 
-        # Config → Docs → context
-        if mem_a.source == 'config' and mem_b.source == 'docs':
-            return 'context'
-
-        # Code annotations related to git → causal
-        if (mem_a.source == 'code_comment' and mem_b.source == 'git' and
-            'warning' in mem_a.type):
+        # Priority 2: Causal (warnings/issues across different sources)
+        if (mem_a.type == 'warning' and mem_b.type == 'warning' and
+            mem_a.source != mem_b.source):
             return 'causal'
+
+        # Priority 3: Similarity (high word overlap in content)
+        if self._are_semantically_similar(mem_a, mem_b):
+            return 'similarity'
+
+        # Priority 4: Context (STRICT: only 2+ overlapping domain tags, not 'git')
+        # Exclude generic tags like 'git', 'readme', 'documentation'
+        domain_tags_a = [t for t in mem_a.tags if t not in ['git', 'readme', 'documentation', 'docs', 'general', 'rules']]
+        domain_tags_b = [t for t in mem_b.tags if t not in ['git', 'readme', 'documentation', 'docs', 'general', 'rules']]
+        domain_overlap = set(domain_tags_a) & set(domain_tags_b)
+
+        if len(domain_overlap) >= 2:
+            return 'context'
+        if len(domain_overlap) == 1 and mem_a.type == mem_b.type:  # Same type + 1 domain → context
+            return 'context'
 
         return None
 
-    def _score_relationship(self, mem_a: Memory, mem_b: Memory) -> float:
-        """Score strength of relationship"""
-        score = 0.5
+    def _are_semantically_similar(self, mem_a: Memory, mem_b: Memory) -> bool:
+        """Check if two memories have similar content (word overlap)"""
+        # Skip if both don't have content
+        if not mem_a.content or not mem_b.content:
+            return False
 
-        # Boost for overlapping tags
-        overlap = len(set(mem_a.tags) & set(mem_b.tags))
-        score += min(0.2, overlap * 0.1)
+        # Tokenize and compare
+        words_a = set(mem_a.content.lower().split()[:20])  # First 20 words only
+        words_b = set(mem_b.content.lower().split()[:20])
 
-        # Boost if both high confidence
-        if mem_a.confidence > 0.8 and mem_b.confidence > 0.8:
+        if not words_a or not words_b:
+            return False
+
+        overlap = len(words_a & words_b) / max(len(words_a), len(words_b))
+        return overlap > 0.4  # >40% word overlap
+
+    def _score_relationship(self, mem_a: Memory, mem_b: Memory, rel_type: str) -> float:
+        """Score strength of relationship based on type"""
+        score = 0.55  # Base score for selected relationships
+
+        tags_overlap = len(set(mem_a.tags) & set(mem_b.tags))
+
+        # Context relationships: score from tag overlap
+        if rel_type == 'context':
+            score += min(0.25, tags_overlap * 0.1)
+
+        # Learning relationships: score from both high confidence
+        elif rel_type == 'learning':
+            score += 0.15
+            if mem_a.confidence > 0.7 and mem_b.confidence > 0.7:
+                score += 0.1
+
+        # Similarity relationships: high if both are high confidence
+        elif rel_type == 'similarity':
             score += 0.1
+            if mem_a.confidence > 0.7 and mem_b.confidence > 0.7:
+                score += 0.15
+
+        # Boost if both memories are high confidence
+        if mem_a.confidence > 0.8 and mem_b.confidence > 0.8:
+            score += 0.05
 
         return min(score, 1.0)
 
@@ -267,6 +314,23 @@ def bootstrap_project(
             if tag not in ['git', 'readme', 'documentation']:
                 domain_counts[tag] = domain_counts.get(tag, 0) + 1
 
+    # Generate wiki if requested
+    wiki_path = str(project_path / 'wiki')
+    wiki_generated = False
+    if save_wiki:
+        try:
+            print(f"[Wiki] Generating markdown files...")
+            wiki_generator = WikiGenerator(project_id, wiki_path)
+            wiki_files = wiki_generator.generate(final_memories, relationships, {
+                'duration_seconds': round(duration, 1),
+                'timestamp': datetime.now().isoformat()
+            })
+            wiki_generator.save_to_disk(wiki_files)
+            wiki_generated = True
+            print(f"  ✓ Wiki generated: {len(wiki_files)} files written to {wiki_path}")
+        except Exception as e:
+            print(f"⚠️  Wiki generation failed: {e}")
+
     result = {
         'status': 'success',
         'project_id': project_id,
@@ -301,14 +365,16 @@ def bootstrap_project(
         },
 
         'wiki_output': {
-            'path': str(project_path / 'wiki') if save_wiki else None,
-            'generated': save_wiki,
+            'path': wiki_path if save_wiki else None,
+            'generated': wiki_generated,
         }
     }
 
     print(f"\n✅ Bootstrap complete in {duration:.1f}s")
     print(f"✅ {len(final_memories)} memories created")
     print(f"✅ {len(relationships)} relationships")
+    if wiki_generated:
+        print(f"✅ Wiki generated at {wiki_path}")
 
     return result
 

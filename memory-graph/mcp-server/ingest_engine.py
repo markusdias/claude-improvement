@@ -347,37 +347,62 @@ class CodeSignalAnalyzer:
         return memories
 
     def _extract_dependencies(self) -> List[Memory]:
-        """Parse package.json / requirements.txt for tech stack"""
+        """Parse package.json / requirements.txt for tech stack (handles monorepos)"""
         memories = []
 
-        # Try package.json (Node.js)
+        # Try package.json (Node.js) - root + monorepo packages
+        all_deps = set()
+
+        # Root package.json
         pkg_path = Path(self.project_path) / 'package.json'
         if pkg_path.exists():
             try:
                 pkg_json = json.loads(pkg_path.read_text())
-                deps = list(pkg_json.get('dependencies', {}).keys())[:15]
-
-                memory = Memory(
-                    type='technology',
-                    title='Tech Stack (from package.json)',
-                    content=f"Key dependencies: {', '.join(deps)}",
-                    tags=['tech-stack', 'dependencies', 'nodejs'],
-                    confidence=0.95,
-                    source='config',
-                    metadata={'dep_count': len(deps)}
-                )
-                memories.append(memory)
+                # Try dependencies first, then devDependencies (monorepo roots often have only devDeps)
+                deps = list(pkg_json.get('dependencies', {}).keys())
+                if not deps:
+                    deps = list(pkg_json.get('devDependencies', {}).keys())
+                all_deps.update(deps[:20])
             except Exception as e:
-                print(f"⚠️  Failed to parse package.json: {e}")
+                print(f"⚠️  Failed to parse root package.json: {e}")
+
+        # Monorepo packages (common patterns: apps/*, packages/*)
+        for pattern in ['apps', 'packages']:
+            pattern_path = Path(self.project_path) / pattern
+            if pattern_path.exists():
+                for subdir in pattern_path.iterdir():
+                    if subdir.is_dir():
+                        sub_pkg = subdir / 'package.json'
+                        if sub_pkg.exists():
+                            try:
+                                sub_json = json.loads(sub_pkg.read_text())
+                                sub_deps = list(sub_json.get('dependencies', {}).keys())
+                                all_deps.update(sub_deps[:20])
+                            except Exception:
+                                pass
+
+        if all_deps:
+            deps_list = sorted(list(all_deps))[:20]
+            memory = Memory(
+                type='technology',
+                title='Tech Stack (Node.js dependencies)',
+                content=f"Key dependencies: {', '.join(deps_list)}",
+                tags=['tech-stack', 'dependencies', 'nodejs'],
+                confidence=0.95,
+                source='config',
+                metadata={'dep_count': len(deps_list)}
+            )
+            memories.append(memory)
 
         # Try requirements.txt (Python)
         req_path = Path(self.project_path) / 'requirements.txt'
         if req_path.exists():
             try:
                 reqs = req_path.read_text().split('\n')[:15]
+                reqs = [r.strip() for r in reqs if r.strip()]
                 memory = Memory(
                     type='technology',
-                    title='Tech Stack (from requirements.txt)',
+                    title='Tech Stack (Python dependencies)',
                     content=f"Key dependencies: {', '.join(reqs)}",
                     tags=['tech-stack', 'dependencies', 'python'],
                     confidence=0.95,

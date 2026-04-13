@@ -155,7 +155,7 @@ class WikiGenerator:
     # ============ Concept Pages ============
 
     def _generate_concept_pages(self) -> Dict[str, str]:
-        """Generate one markdown file per domain"""
+        """Generate one markdown file per domain (enriched with synthesis)"""
         concept_files = {}
         domains = self._group_by_domain()
 
@@ -177,26 +177,39 @@ class WikiGenerator:
             # Title
             lines.append(f"# {domain.title()}\n")
 
-            # Summary
-            lines.append(f"**{len(sorted_mems)} memories** in this concept area.\n")
+            # Domain synthesis (1-2 paragraphs based on top memories)
+            synthesis = self._synthesize_domain(domain, sorted_mems[:5])
+            if synthesis:
+                lines.append(synthesis)
+                lines.append("")
 
-            # Key memories
-            lines.append("## Key Memories\n")
-            for mem in sorted_mems[:10]:  # Top 10 by confidence
+            # Key insights (top 5 memories with actual content)
+            lines.append("## Key Insights\n")
+            for i, mem in enumerate(sorted_mems[:5], 1):
                 confidence_badge = self._confidence_badge(mem.confidence)
-                # Escape special chars
                 title = mem.title.replace('[', '\\[').replace(']', '\\]')
-                lines.append(
-                    f"- {title} {confidence_badge} `{mem.type}`"
-                )
 
-            if len(sorted_mems) > 10:
-                lines.append(f"- ... and {len(sorted_mems) - 10} more")
+                lines.append(f"### {i}. {title}")
+                lines.append(f"*Type:* `{mem.type}` | *Confidence:* {confidence_badge}\n")
 
-            lines.append("")
+                # Include actual content (first ~300 chars or until first break)
+                content_preview = self._extract_content_preview(mem.content, max_chars=300)
+                if content_preview:
+                    lines.append(content_preview)
+                    lines.append("")
 
-            # Related concepts
-            related = self._find_related_domains(domain)
+            # Summary stats
+            decision_count = len([m for m in sorted_mems if m.type == 'decision'])
+            pattern_count = len([m for m in sorted_mems if m.type == 'pattern'])
+
+            lines.append("## Summary\n")
+            lines.append(f"- **Total memories:** {len(sorted_mems)}")
+            lines.append(f"- **Decisions:** {decision_count}")
+            lines.append(f"- **Patterns:** {pattern_count}")
+            lines.append(f"- **Average confidence:** {avg_confidence:.1%}\n")
+
+            # Related concepts (improved backlink detection)
+            related = self._find_related_domains_by_tag_overlap(domain)
             if related:
                 lines.append("## Related Concepts\n")
                 for rel_domain in related:
@@ -269,17 +282,18 @@ class WikiGenerator:
         warning_files = {}
 
         warning_mems = [m for m in self.memories if m.type == 'warning']
-        if not warning_mems:
-            return warning_files
 
         lines = []
         lines.append("# Known Issues & Warnings\n")
         lines.append("Items that need attention or follow-up.\n")
 
-        for mem in sorted(warning_mems, key=lambda m: m.confidence, reverse=True):
-            lines.append(f"## {mem.title}\n")
-            lines.append(mem.content)
-            lines.append("")
+        if not warning_mems:
+            lines.append("✅ No warnings detected.\n")
+        else:
+            for mem in sorted(warning_mems, key=lambda m: m.confidence, reverse=True):
+                lines.append(f"## {mem.title}\n")
+                lines.append(mem.content)
+                lines.append("")
 
         warning_files['warnings/issues.md'] = '\n'.join(lines)
         return warning_files
@@ -304,7 +318,7 @@ class WikiGenerator:
         return domains
 
     def _find_related_domains(self, domain: str) -> List[str]:
-        """Find domains that share memories"""
+        """Find domains that share memories (relationship-based)"""
         related = set()
 
         for rel in self.relationships:
@@ -316,7 +330,71 @@ class WikiGenerator:
                             if tag != domain and tag not in ['git', 'docs']:
                                 related.add(tag)
 
-        return sorted(list(related))[:3]  # Top 3 related domains
+        return sorted(list(related))[:3]
+
+    def _find_related_domains_by_tag_overlap(self, domain: str) -> List[str]:
+        """Find domains that share tag overlap (more reliable than relationships)"""
+        domain_memories = [m for m in self.memories if domain in m.tags]
+        if not domain_memories:
+            return []
+
+        related_count = defaultdict(int)
+        for mem in domain_memories:
+            for tag in mem.tags:
+                if tag != domain and tag not in ['git', 'readme', 'documentation', 'general', 'docs']:
+                    related_count[tag] += 1
+
+        # Sort by overlap count and return top 3
+        sorted_related = sorted(related_count.items(), key=lambda x: x[1], reverse=True)
+        return [tag for tag, count in sorted_related[:3]]
+
+    def _synthesize_domain(self, domain: str, top_memories: List) -> Optional[str]:
+        """Generate a narrative synthesis of the domain from top memories"""
+        if not top_memories:
+            return None
+
+        # Collect key insights from top memories
+        types_found = defaultdict(int)
+        decision_titles = []
+        pattern_titles = []
+
+        for mem in top_memories:
+            types_found[mem.type] += 1
+            if mem.type == 'decision':
+                decision_titles.append(mem.title)
+            elif mem.type == 'pattern':
+                pattern_titles.append(mem.title)
+
+        # Build synthesis sentence
+        if types_found['decision'] > 0 and types_found['pattern'] > 0:
+            return f"## Overview\n\n**{domain.title()}** encompasses key decisions and patterns from the project's codebase. The domain includes {len(top_memories)} high-confidence memories covering architectural decisions, implementation patterns, and lessons learned."
+        elif types_found['decision'] > 0:
+            return f"## Overview\n\n**{domain.title()}** covers important architectural decisions made in the project. These {len(top_memories)} memories document the key design choices, trade-offs, and their rationale."
+        elif types_found['pattern'] > 0:
+            return f"## Overview\n\n**{domain.title()}** documents proven patterns and best practices in the project. These {len(top_memories)} memories capture recurring solutions and implementation approaches that work well."
+        else:
+            return f"## Overview\n\nThis domain covers {len(top_memories)} important aspects of the project's {domain.lower()} concerns."
+
+    def _extract_content_preview(self, content: str, max_chars: int = 300) -> str:
+        """Extract meaningful preview of memory content"""
+        if not content:
+            return ""
+
+        # Remove extra whitespace
+        cleaned = ' '.join(content.split())
+
+        # Trim to max_chars, breaking at word boundary
+        if len(cleaned) > max_chars:
+            trimmed = cleaned[:max_chars]
+            # Find last space to avoid cutting off words
+            last_space = trimmed.rfind(' ')
+            if last_space > max_chars * 0.8:  # Only if we don't lose too much
+                trimmed = trimmed[:last_space]
+            trimmed += "..."
+        else:
+            trimmed = cleaned
+
+        return trimmed
 
     def _confidence_badge(self, confidence: float) -> str:
         """Generate confidence badge"""
