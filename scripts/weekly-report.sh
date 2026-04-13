@@ -270,7 +270,7 @@ elif [ $DAYS_ELAPSED -lt 21 ]; then
   echo "  □ Criar Agent (memory-orchestrator)"
 elif [ $DAYS_ELAPSED -lt 28 ]; then
   echo "  SPRINT 4 (Em andamento):"
-  echo "  □ Integrar com gsd-executor"
+  echo "  □ Integrar com qualquer projeto (FaqZap, OrchaI, etc)"
   echo "  □ Criar release v0.1.0"
   echo "  □ Validar métricas: tokens, latência, uptime"
   echo "  □ Documentar retrospectiva"

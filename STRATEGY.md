@@ -64,7 +64,7 @@ RIGHT (✅ approved):
 | **Database** | SQLite (Stage 1) → Neo4j (Stage 2, optional) | Zero-config now, clear upgrade path |
 | **Server** | MemoryGraph MCP | 7 relationship types, ACID, active community |
 | **Skill Framework** | Claude Code native (SKILL.md) | Composable, no external deps |
-| **Agent Orchestration** | GSD-executor pattern | Your existing framework |
+| **Agent Orchestration** | Claude Code native (framework-agnostic) | Works with any workflow — no external dependency |
 
 ### Why MCP Delegation Is Efficient
 
@@ -153,7 +153,7 @@ Zero skill changes (MCP abstracts database layer)
 | Day | Task | Owner |
 |-----|------|-------|
 | 1-2 | Write skill: detect server status, suggest install | Marcus |
-| 3-4 | Integration test: run in GSD context | Marcus |
+| 3-4 | Integration test: run in any project context | Marcus |
 | 5 | Documentation: INTEGRATION_GUIDE.md | Marcus |
 | **Sprint Review** | Skill works in memory-orchestrator agent | Marcus |
 
@@ -177,7 +177,7 @@ Zero skill changes (MCP abstracts database layer)
 
 | Task | Description |
 |------|-------------|
-| gsd-executor integration | Every GSD agent has memory context |
+| Native Claude Code integration | Any agent has memory context |
 | Monitoring setup | Audit trails, metrics dashboard |
 | Documentation | ARCHITECTURE.md, PERFORMANCE_METRICS.md |
 | Release v0.1.0 | Tag main branch, announce |
@@ -190,7 +190,7 @@ Zero skill changes (MCP abstracts database layer)
 |--------|--------|------------|
 | **Token Reduction** | ≥80% | Audit before/after on same task |
 | **Search Latency** | <5ms | MemoryGraph metrics endpoint |
-| **Multi-Agent Sharing** | ≥3 agents | Test with GSD + custom agent |
+| **Multi-Agent Sharing** | ≥3 agents | Test with 3+ independent agents |
 | **Memory Growth** | <1KB/month | graph.json size over 4 weeks |
 | **Reliability** | 99.5% uptime | Server logs, health checks |
 | **Cost** | $0 | No external services |

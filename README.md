@@ -64,7 +64,7 @@ SQLite (embedded, zero-config)
 
 ### Phase 3: Agent Coordination (Week 9-12)
 - [ ] memory-orchestrator agent
-- [ ] gsd-executor integration
+- [ ] Native Claude Code integration (any project)
 - [ ] Weekly audits
 
 ### Phase 4: Multi-Project Learning (Week 13+)

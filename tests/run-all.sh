@@ -359,7 +359,7 @@ assert_contains "Agent tem Decision Logic" "$AGENT_FILE" "Decision Logic"
 assert_contains "Agent tem Token Budget" "$AGENT_FILE" "Token Budget"
 assert_contains "Agent tem integração FaqZap" "$AGENT_FILE" "FaqZap"
 assert_contains "Agent tem integração OrchaI" "$AGENT_FILE" "OrchaI"
-assert_contains "Agent tem integração GSD" "$AGENT_FILE" "gsd-executor"
+assert_contains "Agent tem integração agnóstica (qualquer workflow)" "$AGENT_FILE" "Agnóstico\|agnóstico\|framework-agnostic\|qualquer workflow\|Qualquer"
 
 # 4.2 Skill 1 → Skill 2 → Agent pipeline
 SKILL1="$PROJECT_DIR/skills/memory-graph-suggester/SKILL.md"
