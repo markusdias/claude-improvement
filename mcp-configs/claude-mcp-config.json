@@ -1,0 +1,57 @@
+{
+  "_comment": "Claude Code MCP config para MemoryGraph. Ref: docs/INSTALLATION.md",
+  "_how_to_install": "Execute ./install.sh (automático) ou use os comandos abaixo",
+
+  "manual_install_commands": {
+    "sqlite_default": "claude mcp add --scope user memorygraph -- memorygraph --profile extended",
+    "neo4j": "claude mcp add --scope user memorygraph --env MEMORY_BACKEND=neo4j --env MEMORY_NEO4J_URI=bolt://localhost:7687 --env MEMORY_NEO4J_USER=neo4j --env MEMORY_NEO4J_PASSWORD=YOUR_PASSWORD -- memorygraph --profile extended",
+    "remove": "claude mcp remove memorygraph",
+    "list": "claude mcp list"
+  },
+
+  "environment_variables": {
+    "sqlite": {
+      "MEMORY_BACKEND": "sqlite",
+      "MEMORY_SQLITE_PATH": "~/.memorygraph/memory.db",
+      "MEMORY_TOOL_PROFILE": "extended",
+      "MEMORY_LOG_LEVEL": "INFO"
+    },
+    "neo4j": {
+      "MEMORY_BACKEND": "neo4j",
+      "MEMORY_NEO4J_URI": "bolt://localhost:7687",
+      "MEMORY_NEO4J_USER": "neo4j",
+      "MEMORY_NEO4J_PASSWORD": "YOUR_PASSWORD_HERE",
+      "MEMORY_TOOL_PROFILE": "extended",
+      "MEMORY_LOG_LEVEL": "INFO"
+    }
+  },
+
+  "tool_profiles": {
+    "core": {
+      "tools_count": 9,
+      "description": "Ferramentas essenciais (store, recall, search, relationships)",
+      "command": "memorygraph"
+    },
+    "extended": {
+      "tools_count": 12,
+      "description": "Ferramentas completas + analytics + session briefing",
+      "command": "memorygraph --profile extended",
+      "recommended": true
+    }
+  },
+
+  "upgrade_path": {
+    "stage1": {
+      "backend": "sqlite",
+      "when": "Agora (Phase 1 MVP)",
+      "install": "uv tool install memorygraphMCP"
+    },
+    "stage2": {
+      "backend": "neo4j",
+      "when": "Queries > 100/dia OU latência perceptível",
+      "install": "uv tool install 'memorygraphMCP[neo4j]'"
+    }
+  },
+
+  "architecture_note": "MemoryGraph é stdio-based MCP (não HTTP). Claude Code gerencia o processo automaticamente. Não há porta localhost para verificar. Use 'claude mcp list' para status."
+}
