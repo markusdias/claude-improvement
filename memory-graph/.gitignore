@@ -1,0 +1,46 @@
+# ================================================================
+# Arquivos privados de desenvolvimento — NÃO sobem ao GitHub
+# ================================================================
+
+# Handoffs entre sessões de desenvolvimento
+HANDOFF*.md
+HANDOFF_*.md
+
+# Planos de sprint e validações internas
+SPRINT_*.md
+
+# Documentos de fase/roadmap internos
+PHASE_*.md
+
+# Recapitulações de desenvolvimento
+RECAP.md
+
+# ================================================================
+# Saídas de bootstrap e wikis geradas (por projeto)
+# ================================================================
+wiki/
+.memory-graph-state.json
+
+# ================================================================
+# Python
+# ================================================================
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# ================================================================
+# macOS
+# ================================================================
+.DS_Store
+.AppleDouble
+
+# ================================================================
+# Temporários
+# ================================================================
+*.tmp
+*.log
+/tmp/
