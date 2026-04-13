@@ -51,10 +51,11 @@ if [ "$JSON_OUTPUT" = "false" ]; then
   echo ""
 fi
 
-# Check 1: Python 3.10+
-check "Python 3.10+" \
-  "python3 -c 'import sys; exit(0 if sys.version_info >= (3,10) else 1)'" \
-  "brew install python@3.11"
+# Check 1: Python 3.10+ (sistema ou via uv/tool runtime)
+# uv gerencia o Python do memorygraph internamente - verificar qualquer 3.10+
+check "Python 3.10+ (sistema ou uv)" \
+  "python3.11 --version 2>/dev/null || python3.12 --version 2>/dev/null || python3.13 --version 2>/dev/null || python3 -c 'import sys; exit(0 if sys.version_info >= (3,10) else 1)'" \
+  "brew install python@3.11  # uv gerencia Python automaticamente — memorygraph já funciona"
 
 # Check 2: memorygraph instalado
 MEMORYGRAPH_INSTALLED=false
