@@ -1,0 +1,10 @@
+# MemoryGraph Phase 2: Bootstrap Tool
+# Minimal dependencies — no heavy frameworks
+
+# No external deps required for core functionality
+# Standard library only: subprocess, json, pathlib, datetime, dataclasses, re, hashlib
+
+# Optional (for future enhancements):
+# - embedding-based similarity: sentence-transformers
+# - neo4j support: neo4j
+# - advanced parsing: pyyaml
