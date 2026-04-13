@@ -2,7 +2,7 @@
 Utility functions for bootstrap: scoring, dedup helpers, confidence calculation
 """
 
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Optional
 import hashlib
 
 
@@ -149,3 +149,80 @@ def format_memory_for_display(memory) -> str:
     lines.append(f"Content: {memory.content[:100]}...")
 
     return '\n'.join(lines)
+
+
+# State management for incremental sync
+
+def load_bootstrap_state(project_path) -> Optional[Dict]:
+    """
+    Load bootstrap state from .memory-graph-state.json
+    Returns None if state doesn't exist (first bootstrap)
+    """
+    import json
+    from pathlib import Path
+
+    state_file = Path(project_path) / '.memory-graph-state.json'
+    if not state_file.exists():
+        return None
+
+    try:
+        with open(state_file, 'r') as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"Warning: Failed to load state: {e}")
+        return None
+
+
+def save_bootstrap_state(project_path: str, state: Dict) -> None:
+    """
+    Persist bootstrap state to .memory-graph-state.json
+    Useful for incremental sync to know when last bootstrap happened
+    """
+    import json
+    from pathlib import Path
+
+    state_file = Path(project_path) / '.memory-graph-state.json'
+    try:
+        with open(state_file, 'w') as f:
+            json.dump(state, f, indent=2)
+    except Exception as e:
+        print(f"Warning: Failed to save state: {e}")
+
+
+def get_commit_range_since(project_path: str, since_commit_hash: str) -> List[str]:
+    """
+    Get list of commit hashes since a given commit
+    Used in sync mode: get new commits since last bootstrap
+
+    Args:
+        project_path: path to git repo
+        since_commit_hash: commit hash to start from (exclusive)
+
+    Returns:
+        List of commit hashes (newest first)
+    """
+    import subprocess
+    from pathlib import Path
+
+    project_path = Path(project_path)
+
+    # Use range syntax: since_hash..HEAD includes all commits after since_hash
+    try:
+        result = subprocess.run(
+            ['git', 'log', f'{since_commit_hash}..HEAD', '--format=%H'],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+        if result.returncode != 0:
+            # Handle rebased/deleted commit gracefully
+            return []
+
+        hashes = [line.strip() for line in result.stdout.strip().split('\n') if line.strip()]
+        return hashes  # git log returns newest first by default
+
+    except Exception as e:
+        print(f"Warning: Failed to get commit range: {e}")
+        return []

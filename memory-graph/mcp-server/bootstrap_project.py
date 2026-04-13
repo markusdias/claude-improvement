@@ -11,6 +11,7 @@ from datetime import datetime
 
 from ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer, Memory
 from wiki_generator import WikiGenerator
+from utils import save_bootstrap_state
 
 
 class BootstrapCompiler:
@@ -370,6 +371,28 @@ def bootstrap_project(
         }
     }
 
+    # Save bootstrap state for incremental sync
+    try:
+        # Get the latest commit hash from git memories
+        latest_commit_hash = None
+        for git_mem in git_memories:
+            if 'hash' in git_mem.metadata:
+                latest_commit_hash = git_mem.metadata['hash']
+                break
+
+        if latest_commit_hash:
+            state = {
+                'project_id': project_id,
+                'last_bootstrap_timestamp': datetime.now().isoformat(),
+                'last_commit_hash': latest_commit_hash,
+                'memories_count': len(final_memories),
+                'bootstrap_mode': mode,
+                'last_analyzed_sources': ['git', 'docs', 'config']
+            }
+            save_bootstrap_state(str(project_path), state)
+    except Exception as e:
+        print(f"⚠️  Failed to save bootstrap state: {e}")
+
     print(f"\n✅ Bootstrap complete in {duration:.1f}s")
     print(f"✅ {len(final_memories)} memories created")
     print(f"✅ {len(relationships)} relationships")
@@ -386,3 +409,151 @@ def _count_relationships_by_type(relationships: List[Dict]) -> Dict[str, int]:
         rel_type = rel['relationship_type']
         counts[rel_type] = counts.get(rel_type, 0) + 1
     return counts
+
+
+def sync_project(
+    project_path: str,
+    force_full_bootstrap: bool = False,
+    max_new_memories: int = 50,
+    save_wiki: bool = True,
+) -> Dict:
+    """
+    Incremental wiki sync — detect new commits, ingest only those, merge with existing.
+
+    If .memory-graph-state.json doesn't exist, falls back to full bootstrap.
+    Otherwise, detects only commits since last_commit_hash and ingests those.
+
+    Args:
+        project_path: project root
+        force_full_bootstrap: if True, ignores state and runs full bootstrap
+        max_new_memories: limit new memories in a single sync (safety cap)
+        save_wiki: if True, regenerate wiki files on disk
+
+    Returns:
+        {
+            'status': 'synced' | 'bootstrapped' | 'no_changes' | 'error',
+            'new_memories': [...],
+            'updated_concepts': [...],
+            'new_relationships': [...],
+            'timestamp': datetime.isoformat(),
+            'duration_seconds': float,
+        }
+    """
+    from utils import load_bootstrap_state, save_bootstrap_state, get_commit_range_since
+
+    start_time = datetime.now()
+    project_path = Path(project_path)
+    project_id = project_path.name
+
+    try:
+        # 1. Check if state exists
+        state = load_bootstrap_state(project_path)
+
+        if state is None or force_full_bootstrap:
+            # No state found, run full bootstrap
+            result = bootstrap_project(
+                str(project_path),
+                mode='retroactive',
+                project_id=project_id,
+                save_wiki=save_wiki
+            )
+            return {**result, 'status': 'bootstrapped'}
+
+        # 2. Get new commits since last bootstrap
+        last_commit_hash = state.get('last_commit_hash')
+        if not last_commit_hash:
+            # State corrupt, fall back to bootstrap
+            result = bootstrap_project(str(project_path), mode='retroactive', project_id=project_id, save_wiki=save_wiki)
+            return {**result, 'status': 'bootstrapped'}
+
+        new_commit_hashes = get_commit_range_since(str(project_path), last_commit_hash)
+
+        if not new_commit_hashes:
+            # No new commits
+            duration = (datetime.now() - start_time).total_seconds()
+            return {
+                'status': 'no_changes',
+                'new_memories': [],
+                'updated_concepts': [],
+                'new_relationships': [],
+                'timestamp': datetime.now().isoformat(),
+                'duration_seconds': round(duration, 1),
+            }
+
+        # 3. Ingest only new commits
+        print(f"[Sync] Detected {len(new_commit_hashes)} new commits since {last_commit_hash[:8]}")
+        git_analyzer = GitAnalyzer(
+            str(project_path),
+            depth_months=None,
+            since_commit=f"{last_commit_hash}..HEAD"
+        )
+        new_git_memories = git_analyzer.analyze()
+        new_git_memories = new_git_memories[:max_new_memories]  # Cap
+
+        print(f"[Sync] Extracted {len(new_git_memories)} memories from new commits")
+
+        if not new_git_memories:
+            # No memories found in new commits
+            duration = (datetime.now() - start_time).total_seconds()
+            return {
+                'status': 'no_changes',
+                'new_memories': [],
+                'updated_concepts': [],
+                'new_relationships': [],
+                'timestamp': datetime.now().isoformat(),
+                'duration_seconds': round(duration, 1),
+            }
+
+        # 4. Deduplicate (new against themselves, assume existing already deduped)
+        compiler = BootstrapCompiler()
+        deduplicated_new = compiler.deduplicate_memories(new_git_memories)
+
+        # 5. Extract relationships for new memories
+        relationships = compiler.extract_relationships(deduplicated_new)
+
+        # 6. Update wiki incrementally
+        updated_concepts = []
+        if save_wiki:
+            try:
+                print(f"[Wiki] Updating concept pages for new memories...")
+                wiki_path = str(project_path / 'wiki')
+                wiki_generator = WikiGenerator(project_id, wiki_path)
+                # Generate only concept pages affected by new memories
+                updated_concepts = wiki_generator.generate_incremental(deduplicated_new)
+                print(f"  ✓ Updated {len(updated_concepts)} concept pages")
+            except Exception as e:
+                print(f"⚠️  Wiki update failed: {e}")
+
+        # 7. Update state
+        latest_hash = new_commit_hashes[0] if new_commit_hashes else last_commit_hash
+        new_state = state.copy()
+        new_state['last_bootstrap_timestamp'] = datetime.now().isoformat()
+        new_state['last_commit_hash'] = latest_hash
+        new_state['last_sync_timestamp'] = datetime.now().isoformat()
+        new_state['memories_count'] = state.get('memories_count', 0) + len(deduplicated_new)
+        save_bootstrap_state(str(project_path), new_state)
+
+        duration = (datetime.now() - start_time).total_seconds()
+
+        print(f"\n✅ Sync complete in {duration:.1f}s")
+        print(f"✅ {len(deduplicated_new)} new memories ingested")
+        print(f"✅ {len(relationships)} new relationships")
+
+        return {
+            'status': 'synced',
+            'new_memories': deduplicated_new,
+            'updated_concepts': updated_concepts,
+            'new_relationships': relationships,
+            'timestamp': datetime.now().isoformat(),
+            'duration_seconds': round(duration, 1),
+        }
+
+    except Exception as e:
+        print(f"❌ Sync failed: {e}")
+        duration = (datetime.now() - start_time).total_seconds()
+        return {
+            'status': 'error',
+            'error': str(e),
+            'timestamp': datetime.now().isoformat(),
+            'duration_seconds': round(duration, 1),
+        }

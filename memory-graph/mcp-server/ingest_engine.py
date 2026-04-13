@@ -38,9 +38,10 @@ class Memory:
 class GitAnalyzer:
     """Analyzes git history to extract decisions and patterns"""
 
-    def __init__(self, project_path: str, depth_months: int = 3):
+    def __init__(self, project_path: str, depth_months: int = 3, since_commit: Optional[str] = None):
         self.project_path = project_path
         self.depth_months = depth_months
+        self.since_commit = since_commit  # For sync mode: "abc123..HEAD" or similar
         self.commit_type_map = {
             'feat': 'decision',
             'feature': 'decision',
@@ -68,13 +69,25 @@ class GitAnalyzer:
         return memories
 
     def _get_commits(self) -> List[Dict]:
-        """Run git log and parse last N months of commits"""
+        """Run git log and parse commits
+
+        If since_commit is set (sync mode), only get commits since that hash.
+        Otherwise, get last N months of commits (bootstrap mode).
+        """
         try:
-            # Format: hash|author|date|subject|body (separated by delimiter)
-            cmd = (
-                "git log --format='%H|%ae|%ad|%s|%b' --date=iso "
-                f"--since='{self.depth_months} months ago'"
-            )
+            # Build git log command
+            if self.since_commit:
+                # Sync mode: get only commits since a specific hash
+                # Format: {hash}..HEAD includes all commits after hash
+                git_range = self.since_commit
+                cmd = f"git log {git_range} --format='%H|%ae|%ad|%s|%b' --date=iso"
+            else:
+                # Bootstrap mode: get last N months
+                cmd = (
+                    "git log --format='%H|%ae|%ad|%s|%b' --date=iso "
+                    f"--since='{self.depth_months} months ago'"
+                )
+
             result = subprocess.run(
                 cmd,
                 shell=True,

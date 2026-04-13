@@ -76,6 +76,53 @@ class WikiGenerator:
             full_path.parent.mkdir(parents=True, exist_ok=True)
             full_path.write_text(content, encoding='utf-8')
 
+    def generate_incremental(self, new_memories: List[Memory]) -> List[str]:
+        """
+        Incremental wiki generation: update only concept pages affected by new memories.
+        Called during sync to avoid regenerating entire wiki.
+        Requires self.memories to be pre-loaded with all memories (old + new).
+
+        Args:
+            new_memories: List of newly ingested memories
+
+        Returns:
+            List of updated filepaths (e.g., ['concepts/api.md', 'concepts/database.md'])
+        """
+        if not new_memories:
+            return []
+
+        self.wiki_output_path.mkdir(parents=True, exist_ok=True)
+        (self.wiki_output_path / 'concepts').mkdir(exist_ok=True)
+
+        updated_files = []
+
+        # Extract affected domains from new memories
+        affected_domains = set()
+        for mem in new_memories:
+            for tag in mem.tags:
+                if tag not in ['git', 'readme', 'documentation', 'general', 'docs']:
+                    affected_domains.add(tag)
+                    break
+            else:
+                # Fallback to first tag or "general"
+                tag = mem.tags[0] if mem.tags else 'general'
+                affected_domains.add(tag)
+
+        # Regenerate concept pages for affected domains only
+        for domain in affected_domains:
+            # Get all memories for this domain (from self.memories)
+            domain_memories = [m for m in self.memories if domain in m.tags]
+            concept_content = self._generate_concept_page(domain, domain_memories)
+            filepath = f'concepts/{domain}.md'
+            full_path = self.wiki_output_path / filepath
+            full_path.write_text(concept_content, encoding='utf-8')
+            updated_files.append(filepath)
+
+        # Append to log.md (don't regenerate from scratch)
+        self._append_to_log(new_memories)
+
+        return sorted(updated_files)
+
     # ============ Index Generation ============
 
     def _generate_index(self) -> str:
@@ -152,6 +199,36 @@ class WikiGenerator:
 
         return '\n'.join(lines)
 
+    def _append_to_log(self, new_memories: List[Memory]) -> None:
+        """
+        Append a new sync entry to log.md (append-only pattern).
+        Preserves existing log and adds new entry at the end.
+        """
+        log_path = self.wiki_output_path / 'log.md'
+
+        # Read existing log if it exists
+        existing_content = ""
+        if log_path.exists():
+            existing_content = log_path.read_text(encoding='utf-8')
+
+        # Create new sync entry
+        timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        new_entry = f"## [{timestamp}] sync | {self.project_id}"
+        new_entry += f"\n- Memories ingested: {len(new_memories)}"
+
+        # Count sources in new memories
+        sources = defaultdict(int)
+        for mem in new_memories:
+            sources[mem.source] += 1
+
+        new_entry += "\n- Sources:"
+        for source, count in sorted(sources.items()):
+            new_entry += f"\n  - {source}: {count} memories"
+
+        # Append to existing log
+        updated_log = existing_content + "\n" + new_entry + "\n"
+        log_path.write_text(updated_log, encoding='utf-8')
+
     # ============ Concept Pages ============
 
     def _generate_concept_pages(self) -> Dict[str, str]:
@@ -160,65 +237,82 @@ class WikiGenerator:
         domains = self._group_by_domain()
 
         for domain, memories in domains.items():
-            # Sort by confidence
-            sorted_mems = sorted(memories, key=lambda m: m.confidence, reverse=True)
-
-            lines = []
-
-            # Frontmatter
-            avg_confidence = sum(m.confidence for m in sorted_mems) / len(sorted_mems)
-            lines.append("---")
-            lines.append(f"tags: [{domain}]")
-            lines.append(f"memories: {len(sorted_mems)}")
-            lines.append(f"confidence: {avg_confidence:.2f}")
-            lines.append(f"updated: {datetime.now().strftime('%Y-%m-%d')}")
-            lines.append("---\n")
-
-            # Title
-            lines.append(f"# {domain.title()}\n")
-
-            # Domain synthesis (1-2 paragraphs based on top memories)
-            synthesis = self._synthesize_domain(domain, sorted_mems[:5])
-            if synthesis:
-                lines.append(synthesis)
-                lines.append("")
-
-            # Key insights (top 5 memories with actual content)
-            lines.append("## Key Insights\n")
-            for i, mem in enumerate(sorted_mems[:5], 1):
-                confidence_badge = self._confidence_badge(mem.confidence)
-                title = mem.title.replace('[', '\\[').replace(']', '\\]')
-
-                lines.append(f"### {i}. {title}")
-                lines.append(f"*Type:* `{mem.type}` | *Confidence:* {confidence_badge}\n")
-
-                # Include actual content (first ~300 chars or until first break)
-                content_preview = self._extract_content_preview(mem.content, max_chars=300)
-                if content_preview:
-                    lines.append(content_preview)
-                    lines.append("")
-
-            # Summary stats
-            decision_count = len([m for m in sorted_mems if m.type == 'decision'])
-            pattern_count = len([m for m in sorted_mems if m.type == 'pattern'])
-
-            lines.append("## Summary\n")
-            lines.append(f"- **Total memories:** {len(sorted_mems)}")
-            lines.append(f"- **Decisions:** {decision_count}")
-            lines.append(f"- **Patterns:** {pattern_count}")
-            lines.append(f"- **Average confidence:** {avg_confidence:.1%}\n")
-
-            # Related concepts (improved backlink detection)
-            related = self._find_related_domains_by_tag_overlap(domain)
-            if related:
-                lines.append("## Related Concepts\n")
-                for rel_domain in related:
-                    lines.append(f"- [[concepts/{rel_domain}]]")
-                lines.append("")
-
-            concept_files[f'concepts/{domain}.md'] = '\n'.join(lines)
+            concept_files[f'concepts/{domain}.md'] = self._generate_concept_page(domain, memories)
 
         return concept_files
+
+    def _generate_concept_page(self, domain: str, domain_memories: List[Memory]) -> str:
+        """
+        Generate a single concept page for a domain.
+        Used both in full generation and incremental updates.
+
+        Args:
+            domain: Domain name
+            domain_memories: List of memories for this domain
+
+        Returns:
+            Markdown content for the concept page
+        """
+        # Sort by confidence
+        sorted_mems = sorted(domain_memories, key=lambda m: m.confidence, reverse=True)
+
+        if not sorted_mems:
+            return f"# {domain.title()}\n\n_No memories for this domain yet._\n"
+
+        lines = []
+
+        # Frontmatter
+        avg_confidence = sum(m.confidence for m in sorted_mems) / len(sorted_mems)
+        lines.append("---")
+        lines.append(f"tags: [{domain}]")
+        lines.append(f"memories: {len(sorted_mems)}")
+        lines.append(f"confidence: {avg_confidence:.2f}")
+        lines.append(f"updated: {datetime.now().strftime('%Y-%m-%d')}")
+        lines.append("---\n")
+
+        # Title
+        lines.append(f"# {domain.title()}\n")
+
+        # Domain synthesis (1-2 paragraphs based on top memories)
+        synthesis = self._synthesize_domain(domain, sorted_mems[:5])
+        if synthesis:
+            lines.append(synthesis)
+            lines.append("")
+
+        # Key insights (top 5 memories with actual content)
+        lines.append("## Key Insights\n")
+        for i, mem in enumerate(sorted_mems[:5], 1):
+            confidence_badge = self._confidence_badge(mem.confidence)
+            title = mem.title.replace('[', '\\[').replace(']', '\\]')
+
+            lines.append(f"### {i}. {title}")
+            lines.append(f"*Type:* `{mem.type}` | *Confidence:* {confidence_badge}\n")
+
+            # Include actual content (first ~300 chars or until first break)
+            content_preview = self._extract_content_preview(mem.content, max_chars=300)
+            if content_preview:
+                lines.append(content_preview)
+                lines.append("")
+
+        # Summary stats
+        decision_count = len([m for m in sorted_mems if m.type == 'decision'])
+        pattern_count = len([m for m in sorted_mems if m.type == 'pattern'])
+
+        lines.append("## Summary\n")
+        lines.append(f"- **Total memories:** {len(sorted_mems)}")
+        lines.append(f"- **Decisions:** {decision_count}")
+        lines.append(f"- **Patterns:** {pattern_count}")
+        lines.append(f"- **Average confidence:** {avg_confidence:.1%}\n")
+
+        # Related concepts (improved backlink detection)
+        related = self._find_related_domains_by_tag_overlap(domain)
+        if related:
+            lines.append("## Related Concepts\n")
+            for rel_domain in related:
+                lines.append(f"- [[concepts/{rel_domain}]]")
+            lines.append("")
+
+        return '\n'.join(lines)
 
     def _generate_entity_pages(self) -> Dict[str, str]:
         """Generate entity pages (tech stack, team, services)"""
