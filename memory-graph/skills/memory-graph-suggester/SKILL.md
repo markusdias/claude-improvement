@@ -241,5 +241,5 @@ Se MCP não disponível → flat memory (`~/.claude/projects/*/memory/`). Sistem
 
 Diagnóstico completo:
 ```bash
-/Volumes/HDextMacMini/projetos-DEV/claude-improvement/mcp-configs/health-check.sh
+/Volumes/HDextMacMini/projetos-DEV/claude-improvement/memory-graph/mcp-configs/health-check.sh
 ```

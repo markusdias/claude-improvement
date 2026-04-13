@@ -238,12 +238,18 @@ assert_file       "Doc: INTEGRATION_GUIDE.md"           "$PROJECT_DIR/docs/INTEG
 assert_file       "Doc: PERFORMANCE.md"                 "$PROJECT_DIR/docs/PERFORMANCE.md"
 assert_file       "Doc: CHANGELOG.md"                   "$PROJECT_DIR/CHANGELOG.md"
 
-# 1.9 Git
-assert_dir  "Git: repositório inicializado"  "$PROJECT_DIR/.git"
-assert_file "Git: .gitignore existe"         "$PROJECT_DIR/.gitignore"
-assert_contains ".gitignore cobre node_modules" "$PROJECT_DIR/.gitignore" "node_modules"
-assert_contains ".gitignore cobre .env" "$PROJECT_DIR/.gitignore" "\.env"
-assert_contains ".gitignore cobre *.sqlite" "$PROJECT_DIR/.gitignore" "\.sqlite"
+# 1.9 Git (no nível do monorepo root — um nível acima do pacote)
+MONOREPO_ROOT="$(dirname "$PROJECT_DIR")"
+assert_dir  "Git: repositório inicializado (monorepo root)"  "$MONOREPO_ROOT/.git"
+assert_file "Git: .gitignore existe (monorepo root)"         "$MONOREPO_ROOT/.gitignore"
+assert_contains ".gitignore cobre node_modules" "$MONOREPO_ROOT/.gitignore" "node_modules"
+assert_contains ".gitignore cobre .env" "$MONOREPO_ROOT/.gitignore" "\.env"
+assert_contains ".gitignore cobre *.sqlite" "$MONOREPO_ROOT/.gitignore" "\.sqlite"
+
+# 1.9.1 Monorepo: README raiz existe (index)
+assert_file "Monorepo: README raiz existe"   "$MONOREPO_ROOT/README.md"
+assert_contains "Monorepo README menciona memory-graph package" \
+  "$MONOREPO_ROOT/README.md" "memory-graph"
 
 # 1.10 Integração: skills referenciadas no agent
 assert_contains "Agent referencia memory-graph-suggester" \

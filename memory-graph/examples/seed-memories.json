@@ -7,7 +7,13 @@
       "type": "context",
       "metadata": {
         "project": "faqzap",
-        "tags": ["whatsapp", "baileys", "nextjs", "sqlite", "self-hosted"],
+        "tags": [
+          "whatsapp",
+          "baileys",
+          "nextjs",
+          "sqlite",
+          "self-hosted"
+        ],
         "source": "seed-memories"
       }
     },
@@ -16,7 +22,11 @@
       "type": "context",
       "metadata": {
         "project": "faqzap-multitenant",
-        "tags": ["whatsapp", "multitenant", "strategy"],
+        "tags": [
+          "whatsapp",
+          "multitenant",
+          "strategy"
+        ],
         "source": "seed-memories"
       }
     },
@@ -25,7 +35,12 @@
       "type": "pattern",
       "metadata": {
         "project": "faqzap",
-        "tags": ["ux", "product", "humanized", "user-control"],
+        "tags": [
+          "ux",
+          "product",
+          "humanized",
+          "user-control"
+        ],
         "source": "seed-memories"
       }
     },
@@ -34,7 +49,11 @@
       "type": "context",
       "metadata": {
         "project": "orchai",
-        "tags": ["orchestration", "multi-model", "vision"],
+        "tags": [
+          "orchestration",
+          "multi-model",
+          "vision"
+        ],
         "source": "seed-memories"
       }
     },
@@ -43,7 +62,11 @@
       "type": "warning",
       "metadata": {
         "project": "hermes",
-        "tags": ["cli", "model-switching", "breaking-change"],
+        "tags": [
+          "cli",
+          "model-switching",
+          "breaking-change"
+        ],
         "source": "seed-memories"
       }
     },
@@ -52,7 +75,11 @@
       "type": "context",
       "metadata": {
         "project": "firecrawl",
-        "tags": ["web-scraping", "self-hosted", "local-service"],
+        "tags": [
+          "web-scraping",
+          "self-hosted",
+          "local-service"
+        ],
         "source": "seed-memories"
       }
     },
@@ -61,7 +88,11 @@
       "type": "context",
       "metadata": {
         "project": "global",
-        "tags": ["user-preferences", "marcus", "workflow"],
+        "tags": [
+          "user-preferences",
+          "marcus",
+          "workflow"
+        ],
         "source": "seed-memories"
       }
     },
@@ -70,7 +101,11 @@
       "type": "learning",
       "metadata": {
         "project": "global",
-        "tags": ["methodology", "research", "workflow-rule"],
+        "tags": [
+          "methodology",
+          "research",
+          "workflow-rule"
+        ],
         "source": "seed-memories"
       }
     },
@@ -79,7 +114,11 @@
       "type": "learning",
       "metadata": {
         "project": "global",
-        "tags": ["multi-agent", "collaboration", "framework"],
+        "tags": [
+          "multi-agent",
+          "collaboration",
+          "framework"
+        ],
         "source": "seed-memories"
       }
     },
@@ -88,16 +127,25 @@
       "type": "learning",
       "metadata": {
         "project": "global",
-        "tags": ["skills", "agents", "architecture-decision"],
+        "tags": [
+          "skills",
+          "agents",
+          "architecture-decision"
+        ],
         "source": "seed-memories"
       }
     },
     {
-      "content": "claude-improvement: sistema de memória semântica via MemoryGraph MCP. Localizado em /Volumes/HDextMacMini/projetos-DEV/claude-improvement/. Stack: SQLite+MemoryGraph (Phase 1) → Neo4j (Phase 2). Skills: memory-graph-suggester, semantic-search-agent, memory-audit-validator. Agent: memory-orchestrator. 100% framework-agnostic.",
+      "content": "claude-improvement: pacote de memória semântica do monorepo claude-improvement. Localizado em /Volumes/HDextMacMini/projetos-DEV/claude-improvement/memory-graph/. Stack: SQLite+MemoryGraph (Phase 1) → Neo4j (Phase 2). Skills: memory-graph-suggester, semantic-search-agent, memory-audit-validator. Agent: memory-orchestrator. 100% framework-agnostic.",
       "type": "context",
       "metadata": {
         "project": "claude-improvement",
-        "tags": ["memory", "mcp", "semantic", "self-referencing"],
+        "tags": [
+          "memory",
+          "mcp",
+          "semantic",
+          "self-referencing"
+        ],
         "source": "seed-memories"
       }
     },
@@ -106,7 +154,12 @@
       "type": "decision",
       "metadata": {
         "project": "claude-improvement",
-        "tags": ["mcp", "architecture", "tokens", "performance"],
+        "tags": [
+          "mcp",
+          "architecture",
+          "tokens",
+          "performance"
+        ],
         "source": "seed-memories"
       }
     },
@@ -115,7 +168,11 @@
       "type": "decision",
       "metadata": {
         "project": "claude-improvement",
-        "tags": ["architecture-principle", "external-tools", "delegation"],
+        "tags": [
+          "architecture-principle",
+          "external-tools",
+          "delegation"
+        ],
         "source": "seed-memories"
       }
     }

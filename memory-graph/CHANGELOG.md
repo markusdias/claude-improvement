@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Monorepo Reorganization
+- **Project moved to subfolder:** `claude-improvement/` → `claude-improvement/memory-graph/`
+- **Reason:** claude-improvement is now a monorepo hosting multiple Claude Code packages
+- **Impact:** Scripts use relative `PROJECT_DIR=$(dirname $SCRIPT_DIR)` so no code changes needed
+- **Migration:** Reinstall with `cd memory-graph && ./scripts/install-to-claude.sh` (symlinks updated)
+- **Tests:** 160/160 passing (2 new tests for monorepo structure)
+- **Paths updated:** absolute references in docs/seeds point to new location
+- **Git:** `.git` and `.gitignore` remain at monorepo root (shared by all packages)
+
 ### Added
 - Global installer: `scripts/install-to-claude.sh` (symlinks or copy)
 - Global uninstaller: `scripts/uninstall-from-claude.sh`
