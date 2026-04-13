@@ -19,8 +19,6 @@
 #   ./tests/run-all.sh --structural-only
 # ============================================================
 
-set -e
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
@@ -62,7 +60,7 @@ suite_header() {
 test_pass() {
   TOTAL_PASS=$((TOTAL_PASS + 1))
   echo -e "  ${GREEN}✓${NC} $1"
-  [ "$VERBOSE" = true ] && [ -n "$2" ] && echo "    → $2"
+  if [ "$VERBOSE" = true ] && [ -n "${2:-}" ]; then echo "    → $2"; fi
 }
 
 test_fail() {
@@ -241,11 +239,11 @@ assert_command "memorygraph instalado"  "command -v memorygraph"
 # 2.2 Versão e health do memorygraph
 assert_command "memorygraph --version retorna" "memorygraph --version"
 
-MG_HEALTH_OUTPUT=$(memorygraph --health 2>/dev/null || echo "")
-if [ -n "$MG_HEALTH_OUTPUT" ]; then
-  test_pass "memorygraph --health responde"  "OK"
+MG_HEALTH_OUTPUT=$(memorygraph --health 2>&1 || echo "")
+if echo "$MG_HEALTH_OUTPUT" | grep -qi "sqlite\|backend\|connected\|health\|memory"; then
+  test_pass "memorygraph --health responde"
 else
-  test_fail "memorygraph --health responde" "Sem output — pode precisar de restart"
+  test_fail "memorygraph --health responde" "Sem output reconhecível — reinstale: uv tool install memorygraphMCP"
 fi
 
 # 2.3 MCP registrado no Claude Code
@@ -332,8 +330,8 @@ else
     # Test: memorygraph show-config
     assert_command_output \
       "memorygraph --show-config retorna backend" \
-      "memorygraph --show-config 2>/dev/null" \
-      "backend\|sqlite\|Backend"
+      "memorygraph --show-config 2>&1" \
+      "Backend\|sqlite\|backend"
 
     echo ""
     echo -e "  ${YELLOW}ℹ  Para testes de armazenamento/busca reais, use Claude Code:${NC}"
