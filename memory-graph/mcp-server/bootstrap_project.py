@@ -371,6 +371,9 @@ def bootstrap_project(
         }
     }
 
+    # Import memories into memorygraph MCP (memory.db) for Claude Code queries
+    mcp_result = import_to_memorygraph(final_memories, relationships, project_id)
+
     # Save bootstrap state for incremental sync
     try:
         # Get the latest commit hash from git memories
@@ -400,6 +403,101 @@ def bootstrap_project(
         print(f"✅ Wiki generated at {wiki_path}")
 
     return result
+
+
+def import_to_memorygraph(memories: List[Memory], relationships: List[Dict], project_id: str) -> Dict:
+    """
+    Import compiled memories into memorygraph MCP (memory.db) via CLI.
+    Enables Claude Code to query project context via recall_memories().
+
+    Args:
+        memories: List of compiled Memory objects
+        relationships: List of relationship dicts
+        project_id: Project namespace tag
+
+    Returns:
+        {'imported': int, 'skipped': int, 'error': str|None}
+    """
+    import json
+    import subprocess
+    import tempfile
+
+    export_payload = {
+        "format_version": "1.0",
+        "memories": [],
+        "relationships": []
+    }
+
+    # Map our types to memorygraph MemoryType enum values
+    type_map = {
+        'decision': 'workflow',
+        'pattern': 'code_pattern',
+        'warning': 'problem',
+        'context': 'general',
+        'learning': 'solution',
+        'technology': 'technology',
+    }
+
+    # Convert Memory objects to memorygraph JSON format
+    for mem in memories:
+        export_payload["memories"].append({
+            "id": f"{project_id}_{__import__('hashlib').md5(f'{mem.source}:{mem.title}'.encode()).hexdigest()[:12]}",
+            "type": type_map.get(mem.type, 'general'),
+            "title": mem.title[:120],
+            "content": mem.content[:1000],
+            "tags": mem.tags + [project_id],
+            "metadata": {
+                **(mem.metadata or {}),
+                "project": project_id,
+                "bootstrapped": True,
+            }
+        })
+
+    # Convert relationships
+    seen_pairs = set()
+    for rel in relationships:
+        src_id = f"{project_id}_{rel.get('source_id', '')}"
+        tgt_id = f"{project_id}_{rel.get('target_id', '')}"
+        pair = (src_id, tgt_id)
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        export_payload["relationships"].append({
+            "source_id": src_id,
+            "target_id": tgt_id,
+            "relationship_type": rel.get("relationship_type", "context"),
+            "description": rel.get("description", "")[:200]
+        })
+
+    # Write to temp file and import
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+            json.dump(export_payload, f)
+            tmp_path = f.name
+
+        result = subprocess.run(
+            ['memorygraph', 'import', '--format', 'json', '--input', tmp_path, '--skip-duplicates'],
+            capture_output=True, text=True, timeout=30
+        )
+
+        if result.returncode == 0:
+            imported = len(export_payload["memories"])
+            print(f"  ✓ MCP: {imported} memories imported to memory.db")
+            return {'imported': imported, 'skipped': 0, 'error': None}
+        else:
+            err = result.stderr[-200:] if result.stderr else "unknown error"
+            print(f"  ⚠️  MCP import failed: {err}")
+            return {'imported': 0, 'skipped': 0, 'error': err}
+
+    except Exception as e:
+        print(f"  ⚠️  MCP import error: {e}")
+        return {'imported': 0, 'skipped': 0, 'error': str(e)}
+    finally:
+        import os
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
 
 
 def _count_relationships_by_type(relationships: List[Dict]) -> Dict[str, int]:
