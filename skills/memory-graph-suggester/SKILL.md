@@ -212,7 +212,7 @@ Este skill é chamado por:
 - `memory-orchestrator` (agent) — no início de cada sessão
 - `semantic-search-agent` — antes de buscar
 - `memory-audit-validator` — no diagnóstico semanal
-- Qualquer agent GSD que precisa de contexto persistente
+- Qualquer agente Claude Code que precisa de contexto persistente
 
 ---
 

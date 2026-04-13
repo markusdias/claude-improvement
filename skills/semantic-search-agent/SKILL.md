@@ -240,7 +240,7 @@ Conclusão: Decisão não tomada, contexto disponível para análise
 
 **Chamado por:**
 - `memory-orchestrator` (agent) — em todas as sessões
-- `gsd-executor` — antes de planejar tasks
+- Qualquer agente ou workflow ativo — antes de planejar tasks
 
 **Chama:**
 - `memory-graph-suggester` — verifica se MCP está disponível

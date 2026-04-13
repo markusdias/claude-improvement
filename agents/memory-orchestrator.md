@@ -157,28 +157,25 @@ Cada operação de memória tem custo. Orquestrar para não exceder:
 
 ---
 
-## Integração com GSD Executor
+## Integração com Qualquer Workflow (Agnóstico)
 
-Para uso com `gsd-executor`:
+Funciona com qualquer ferramenta de gerenciamento de tasks — sem dependência de framework específico:
 
 ```
-ANTES de iniciar fase:
-  memory-orchestrator → load_context(phase.project, phase.goals)
+ANTES de iniciar uma tarefa/fase:
+  memory-orchestrator → load_context(project, goals)
   → inject relevant memories into task prompt
 
 DURANTE execução:
   Se decisão tomada → store_memory(decision, type="decision")
 
-APÓS fase concluída:
+APÓS tarefa concluída:
   memory-orchestrator → store_memory(lessons, type="learning")
   → create_relationships(new_memories, related_existing)
 ```
 
-Configurar no `gsd-executor` adicionando ao hook pré-execução:
-```
-pre_phase_hook: "memory-orchestrator --load-context {project}"
-post_phase_hook: "memory-orchestrator --store-session-learnings"
-```
+**Compatível com:** Claude Code nativo, qualquer agente MCP, scripts shell, CI/CD.
+Sem dependência de frameworks externos. Leva para qualquer máquina com Claude Code + MCP.
 
 ---
 

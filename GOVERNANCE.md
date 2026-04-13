@@ -366,7 +366,7 @@ Result: MCP wins (92% token reduction from delegation alone).
 ```markdown
 ## Status: Week 2 Delay (Feature: memory-graph-suggester)
 
-Reason: Integration with GSD took 2 days (vs estimated 1)
+Reason: Integration took 2 days (vs estimated 1)
 
 Options:
 1. Slip Phase 1 to 2026-05-19 (1 week)
