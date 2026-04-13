@@ -3,6 +3,7 @@ Wiki Generator: Convert memories to Obsidian-ready markdown files
 Generates: index.md, log.md, concepts/*.md, entities/*.md, decisions/*.md, warnings/*.md
 """
 
+import re
 from typing import List, Dict, Optional
 from pathlib import Path
 from datetime import datetime
@@ -394,20 +395,57 @@ class WikiGenerator:
 
     # ============ Helper Methods ============
 
+    # Tags that identify the SOURCE of a memory, not its domain.
+    # Memories whose tags consist only of these are either merged into 'general'
+    # or, if they share a meaningful content keyword, remapped to a content domain.
+    _SOURCE_TAGS = frozenset([
+        'git', 'readme', 'documentation', 'general', 'docs',
+        'changelog', 'releases', 'history',
+        'rules', 'preferences', 'guidelines',
+    ])
+
+    # Tag normalization: aliases → canonical domain name (Problema 6)
+    _TAG_ALIASES = {
+        'deployment': 'deploy',
+        'infra': 'deploy',
+        'infrastructure': 'deploy',
+        'db': 'database',
+        'messaging': 'whatsapp',
+        'frontend': 'ui',
+        'backend': 'api',
+        'nodejs': 'tech-stack',
+        'dependencies': 'tech-stack',
+    }
+
+    def _normalize_tag(self, tag: str) -> str:
+        """Map alias tags to canonical domain names."""
+        return self._TAG_ALIASES.get(tag, tag)
+
     def _group_by_domain(self) -> Dict[str, List[Memory]]:
-        """Group memories by domain tags"""
+        """Group memories by domain tags.
+
+        Two improvements over the original:
+        1. Expanded source-tag filter (Problema 5): tags like 'readme', 'rules',
+           'documentation' identify the SOURCE, not the domain. Memories with only
+           source tags fall into 'general' instead of creating spurious pages.
+        2. Tag normalization (Problema 6): 'deployment' → 'deploy', 'db' → 'database',
+           etc., preventing duplicate concept pages for the same domain.
+        """
         domains = defaultdict(list)
 
         for mem in self.memories:
-            # Use first non-generic tag as domain
+            assigned = False
+            # Try each tag in order; use the first non-source tag (normalized)
             for tag in mem.tags:
-                if tag not in ['git', 'readme', 'documentation', 'general', 'docs']:
-                    domains[tag].append(mem)
+                if tag not in self._SOURCE_TAGS:
+                    canonical = self._normalize_tag(tag)
+                    domains[canonical].append(mem)
+                    assigned = True
                     break
-            else:
-                # Fallback to first tag or "general"
-                tag = mem.tags[0] if mem.tags else 'general'
-                domains[tag].append(mem)
+
+            if not assigned:
+                # All tags are source tags → fall into 'general'
+                domains['general'].append(mem)
 
         return domains
 
@@ -442,32 +480,69 @@ class WikiGenerator:
         sorted_related = sorted(related_count.items(), key=lambda x: x[1], reverse=True)
         return [tag for tag, count in sorted_related[:3]]
 
+    # Conventional commit prefixes to strip from titles for cleaner display
+    _COMMIT_PREFIX_RE = re.compile(
+        r'^(?:feat|fix|chore|docs|test|perf|refactor|style|ci|ux|security|build)'
+        r'(?:\([^)]*\))?:\s*',
+        re.IGNORECASE
+    )
+
+    def _clean_title(self, title: str) -> str:
+        """Strip conventional commit prefix and truncate for inline use."""
+        cleaned = self._COMMIT_PREFIX_RE.sub('', title).strip()
+        # Truncate long titles at a natural break point
+        if len(cleaned) > 60:
+            cut = cleaned[:57]
+            last_space = cut.rfind(' ')
+            cleaned = cut[:last_space] + '…' if last_space > 40 else cut + '…'
+        return cleaned
+
     def _synthesize_domain(self, domain: str, top_memories: List) -> Optional[str]:
-        """Generate a narrative synthesis of the domain from top memories"""
+        """Generate a narrative synthesis using real memory titles (not boilerplate).
+
+        Example output:
+          **Whatsapp** has 12 memories. Recent topics: blacklist blocking without
+          DDI (fix), human-simulator behavior (feat), blocked numbers via Conversas.
+        """
         if not top_memories:
             return None
 
-        # Collect key insights from top memories
-        types_found = defaultdict(int)
-        decision_titles = []
-        pattern_titles = []
+        total_mems = len(self.memories)
+        domain_count = sum(1 for m in self.memories if domain in m.tags)
 
-        for mem in top_memories:
-            types_found[mem.type] += 1
-            if mem.type == 'decision':
-                decision_titles.append(mem.title)
-            elif mem.type == 'pattern':
-                pattern_titles.append(mem.title)
+        # Count types across ALL domain memories (not just top 5)
+        all_domain_mems = [m for m in self.memories if domain in m.tags]
+        type_counts = defaultdict(int)
+        for m in all_domain_mems:
+            type_counts[m.type] += 1
 
-        # Build synthesis sentence
-        if types_found['decision'] > 0 and types_found['pattern'] > 0:
-            return f"## Overview\n\n**{domain.title()}** encompasses key decisions and patterns from the project's codebase. The domain includes {len(top_memories)} high-confidence memories covering architectural decisions, implementation patterns, and lessons learned."
-        elif types_found['decision'] > 0:
-            return f"## Overview\n\n**{domain.title()}** covers important architectural decisions made in the project. These {len(top_memories)} memories document the key design choices, trade-offs, and their rationale."
-        elif types_found['pattern'] > 0:
-            return f"## Overview\n\n**{domain.title()}** documents proven patterns and best practices in the project. These {len(top_memories)} memories capture recurring solutions and implementation approaches that work well."
-        else:
-            return f"## Overview\n\nThis domain covers {len(top_memories)} important aspects of the project's {domain.lower()} concerns."
+        # Build type breakdown string, e.g. "8 fixes, 3 decisions, 1 context"
+        type_parts = []
+        for mem_type in ['decision', 'pattern', 'warning', 'context', 'learning', 'technology']:
+            count = type_counts.get(mem_type, 0)
+            if count:
+                # Use friendly plural labels
+                label = {'decision': 'decision', 'pattern': 'fix/pattern', 'warning': 'warning',
+                         'context': 'context', 'learning': 'learning', 'technology': 'technology'}.get(mem_type, mem_type)
+                type_parts.append(f"{count} {label}{'s' if count > 1 else ''}")
+
+        # Extract clean topic snippets from top memories (avoid repeating domain name)
+        topic_snippets = []
+        for mem in top_memories[:4]:
+            snippet = self._clean_title(mem.title)
+            if snippet and snippet.lower() not in domain.lower():
+                topic_snippets.append(snippet)
+
+        # Compose synthesis sentence
+        type_summary = ', '.join(type_parts) if type_parts else f'{domain_count} entries'
+        topics_str = ''
+        if topic_snippets:
+            topics_str = f" Top topics: {'; '.join(topic_snippets[:3])}."
+
+        return (
+            f"## Overview\n\n"
+            f"**{domain.title()}** — {domain_count} memories ({type_summary}).{topics_str}"
+        )
 
     def _extract_content_preview(self, content: str, max_chars: int = 300) -> str:
         """Extract meaningful preview of memory content"""

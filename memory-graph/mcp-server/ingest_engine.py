@@ -117,6 +117,15 @@ class GitAnalyzer:
             print(f"⚠️  Failed to run git log: {e}")
             return []
 
+    # Keywords in a fix commit that indicate a critical/warning-level issue
+    _CRITICAL_FIX_KEYWORDS = [
+        'critico', 'crítico', 'critica', 'crítica', 'critical',
+        'bug critico', 'bug crítico', 'vulnerabilidade', 'vulnerability',
+        'segurança', 'security', 'regressão', 'regressao', 'regression',
+        'silenciosamente', 'silently', 'data loss', 'perda de dados',
+        'memory leak', 'null pointer', 'undefined is not', 'blocked',
+    ]
+
     def _parse_commit(self, commit: Dict) -> Optional[Memory]:
         """Convert commit to memory"""
         subject = commit['subject']
@@ -129,6 +138,12 @@ class GitAnalyzer:
             if subject.lower().startswith(f"{key}:"):
                 commit_type = memory_type
                 break
+
+        # Elevate critical fix commits to 'warning' so they surface in warnings/issues.md
+        if commit_type == 'pattern' and subject.lower().startswith('fix:'):
+            text_lower = full_text.lower()
+            if any(kw in text_lower for kw in self._CRITICAL_FIX_KEYWORDS):
+                commit_type = 'warning'
 
         # Extract domains from subject + body
         domains = self._extract_domains(full_text)
@@ -150,28 +165,64 @@ class GitAnalyzer:
             }
         )
 
+    # Domain definitions: ordered from most specific to most generic.
+    # The first domain that matches becomes the PRIMARY domain (used for wiki grouping).
+    # All matches are stored as tags for cross-linking.
+    _DOMAIN_DEFINITIONS = [
+        # Project-specific integrations (highest priority — override generic matches)
+        ('whatsapp', ['whatsapp', 'baileys', 'baileys/', 'wpp', 'connectwhatsapp', 'sendmessage', 'qrcode', 'qr code', 'bot connection', 'socket.io', 'disconnected']),
+        ('ai',       ['openrouter', 'llm', 'openai', 'anthropic', 'claude', 'gpt-', 'prompt', 'completion', 'embedding', 'alucinacao', 'alucinação', 'anti-alucinação', 'contexto do negocio', 'grounding', 'source_items']),
+        ('tenant',   ['tenant', 'multitenant', 'multi-tenant', 'workspace', 'subscription', 'billing', 'saas']),
+        # Feature domains
+        ('auth',     ['oauth', 'jwt', 'login', 'logout', 'signin', 'signup', 'credential', 'password', 'session token', 'auth middleware']),
+        ('database', ['prisma', 'sqlite', 'postgres', 'mongo', 'redis', 'migration', 'schema', 'seed', 'orm', 'db push', 'query builder']),
+        ('security', ['vulnerability', 'vulnerabilidade', 'xss', 'sql injection', 'csrf', 'sanitize', 'segurança']),
+        ('testing',  ['jest', 'vitest', 'pytest', 'e2e test', 'unit test', 'integration test', 'test suite', 'spec file', 'mock ', 'coverage']),
+        ('performance', ['perf', 'cache hit', 'optimize', 'latency', 'throughput', 'bundle size', 'lazy load']),
+        # Generic feature areas
+        ('ui',       ['component', 'nextjs', 'next.js', 'tailwind', 'react ', 'modal', 'kanban', 'drag', 'dnd-kit', 'layout', 'página', 'page component', 'frontend']),
+        ('api',      ['endpoint', 'route ', 'http ', 'rest api', 'webhook', 'middleware', 'handler ', 'graphql', '/api/']),
+        ('bot',      ['automation', 'automat', 'fluxo', 'trigger', 'cron job', 'queue', 'schedule']),
+        ('deploy',   ['docker', 'dockerfile', 'easypanel', 'docker-compose', 'kubernetes', 'infrastructure', 'pipeline', 'staging', 'production env']),
+        ('config',   ['.env', 'env var', 'dotenv', 'environment variable', 'configuração', 'settings']),
+        # Catch-all for error/fix patterns (lowest priority)
+        ('reliability', ['critical bug', 'regressão', 'bug critico', 'silently', 'null pointer', 'undefined is not']),
+    ]
+
     def _extract_domains(self, text: str) -> List[str]:
-        """Extract domain keywords from text"""
-        domain_keywords = {
-            'auth': ['auth', 'session', 'jwt', 'oauth', 'login', 'password'],
-            'api': ['api', 'endpoint', 'route', 'http', 'rest'],
-            'deploy': ['deploy', 'docker', 'kubernetes', 'infrastructure', 'prod'],
-            'database': ['db', 'database', 'sql', 'postgres', 'mongo', 'redis'],
-            'testing': ['test', 'unit', 'integration', 'e2e'],
-            'performance': ['perf', 'cache', 'optimize', 'latency', 'throughput'],
-            'ui': ['ui', 'component', 'frontend', 'react', 'vue'],
-        }
+        """Extract domain keywords from text.
 
+        Uses ordered domain definitions (most specific → most generic) so that when
+        multiple domains match, the more specific one is listed first. The wiki grouper
+        uses the first tag, so this determines which concept page a memory lands in.
+
+        Returns list of matched domains (ordered), or ['general'] if none found.
+        """
         text_lower = text.lower()
-        found_domains = set()
+        matched = []
 
-        for domain, keywords in domain_keywords.items():
+        # Pass 1: ordered keyword matching — preserve specificity order
+        for domain, keywords in self._DOMAIN_DEFINITIONS:
             for keyword in keywords:
                 if keyword in text_lower:
-                    found_domains.add(domain)
-                    break
+                    matched.append(domain)
+                    break  # Only match each domain once
 
-        return list(found_domains) if found_domains else ['general']
+        if matched:
+            return matched
+
+        # Pass 2: infer from conventional commit scope hint, e.g. "feat(api): ..."
+        scope_match = re.search(r'\(([a-z0-9_-]+)\)', text_lower)
+        if scope_match:
+            scope = scope_match.group(1)
+            known = {d for d, _ in self._DOMAIN_DEFINITIONS}
+            # Normalize known aliases
+            aliases = {'deployment': 'deploy', 'db': 'database', 'messaging': 'whatsapp', 'frontend': 'ui', 'backend': 'api'}
+            candidate = aliases.get(scope, scope)
+            if candidate in known:
+                return [candidate]
+
+        return ['general']
 
     def _score_confidence(self, commit_type: str, domains: List[str], body: str) -> float:
         """Score confidence of extracted memory"""
@@ -346,6 +397,77 @@ class DocsAnalyzer:
 class CodeSignalAnalyzer:
     """Analyzes code signals: dependencies, config, TODOs, patterns"""
 
+    # Known package → functional description mapping.
+    # Add entries here as new packages appear across projects.
+    # Key: package name (lowercase, exact match or prefix match with '/')
+    KNOWN_PACKAGES = {
+        # WhatsApp
+        '@whiskeysockets/baileys': 'WhatsApp Web integration (bot connection)',
+        # Database / ORM
+        '@prisma/client': 'ORM for SQLite/Postgres database',
+        'prisma': 'Prisma CLI (schema migrations)',
+        # Next.js / React
+        'next': 'Next.js 15 (web admin panel framework)',
+        'react': 'React (UI rendering)',
+        'react-dom': 'React DOM bindings',
+        # State management
+        '@tanstack/react-query': 'Server state management (API calls, caching)',
+        '@tanstack/react-query-devtools': 'React Query devtools (development only)',
+        # UI components
+        '@radix-ui/react-alert-dialog': 'Radix UI — accessible alert dialogs',
+        '@radix-ui/react-dialog': 'Radix UI — accessible modal dialogs',
+        '@radix-ui/react-dropdown-menu': 'Radix UI — dropdown menus',
+        '@radix-ui/react-label': 'Radix UI — form labels',
+        '@radix-ui/react-select': 'Radix UI — select inputs',
+        '@radix-ui/react-separator': 'Radix UI — visual separators',
+        '@radix-ui/react-slot': 'Radix UI — slot composition primitive',
+        '@radix-ui/react-switch': 'Radix UI — toggle switches',
+        '@radix-ui/react-tooltip': 'Radix UI — tooltips',
+        # Drag-and-drop
+        '@dnd-kit/core': 'Drag-and-drop core (sortable lists)',
+        '@dnd-kit/sortable': 'Drag-and-drop sortable preset',
+        '@dnd-kit/utilities': 'Drag-and-drop utilities',
+        # Styling
+        'tailwind-merge': 'Tailwind CSS class merging utility',
+        'tailwindcss': 'Tailwind CSS framework',
+        'class-variance-authority': 'CVA — variant-based component styling',
+        'clsx': 'Conditional CSS class helper',
+        'lucide-react': 'Lucide icon library for React',
+        # HTTP / API
+        'axios': 'HTTP client for API requests',
+        'express': 'Express.js — Node.js HTTP server',
+        'cors': 'CORS middleware for Express',
+        # Auth
+        'bcryptjs': 'Password hashing (bcrypt)',
+        'jsonwebtoken': 'JWT token generation/verification',
+        # TypeScript / Build
+        'typescript': 'TypeScript compiler',
+        '@types/node': 'Node.js type definitions',
+        '@types/react': 'React type definitions',
+        # Testing
+        'jest': 'Jest test runner',
+        'vitest': 'Vitest test runner (Vite-based)',
+        # Date handling
+        'date-fns': 'Date utility library',
+        # Misc
+        'zod': 'Schema validation (TypeScript-first)',
+        'dotenv': 'Environment variable loader (.env)',
+        'uuid': 'UUID generation',
+        'sharp': 'Image processing (resize, convert)',
+        'qrcode': 'QR code generation',
+    }
+
+    def _describe_package(self, name: str) -> str:
+        """Return functional description for a package, or the name itself as fallback."""
+        # Exact match
+        if name in self.KNOWN_PACKAGES:
+            return self.KNOWN_PACKAGES[name]
+        # Prefix match for scoped packages (e.g., @radix-ui/react-*)
+        for known_pkg, desc in self.KNOWN_PACKAGES.items():
+            if name.startswith(known_pkg + '/') or known_pkg.startswith(name + '/'):
+                return desc
+        return name  # Unknown package: use its name as-is
+
     def __init__(self, project_path: str):
         self.project_path = project_path
 
@@ -396,10 +518,19 @@ class CodeSignalAnalyzer:
 
         if all_deps:
             deps_list = sorted(list(all_deps))[:20]
+            # Build descriptive lines: "package — description" or just "package"
+            described_lines = []
+            for dep in deps_list:
+                desc = self._describe_package(dep)
+                if desc != dep:
+                    described_lines.append(f"- **{dep}** — {desc}")
+                else:
+                    described_lines.append(f"- {dep}")
+            content = "Key dependencies:\n" + '\n'.join(described_lines)
             memory = Memory(
                 type='technology',
                 title='Tech Stack (Node.js dependencies)',
-                content=f"Key dependencies: {', '.join(deps_list)}",
+                content=content,
                 tags=['tech-stack', 'dependencies', 'nodejs'],
                 confidence=0.95,
                 source='config',
