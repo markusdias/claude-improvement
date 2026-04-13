@@ -1,0 +1,123 @@
+{
+  "version": "1.0",
+  "description": "Seed memories para bootstrap inicial do MemoryGraph — contextos de projetos conhecidos",
+  "memories": [
+    {
+      "content": "FaqZap é um sistema WhatsApp FAQ self-hosted usando Baileys + SQLite + Next.js. Rodando em /projetos-DEV/faqzap/ com portas 3000/3001 (local 3003). Deploy via EasyPanel 'thor'. Credenciais admin: admin/FaqZap2026. Volumes EasyPanel: api_data→/app/data (SQLite), sessions→/app/sessions (Baileys).",
+      "type": "context",
+      "metadata": {
+        "project": "faqzap",
+        "tags": ["whatsapp", "baileys", "nextjs", "sqlite", "self-hosted"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "FaqZap tem versão multitenant em /projetos-DEV/faqzap-multitenant/ (STRATEGY.md v0.7). Código ainda não criado. Sempre carregar ambas as skills juntas (faqzap + faqzap-multitenant).",
+      "type": "context",
+      "metadata": {
+        "project": "faqzap-multitenant",
+        "tags": ["whatsapp", "multitenant", "strategy"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "FaqZap: usuário final é leigo — aplicar 'fator moleza': 2 passos viram 1. Bot tem personalidade humana, nunca revelar automação. Produto respeita controle do usuário > conveniência — nunca surpreender com automação não-autorizada.",
+      "type": "pattern",
+      "metadata": {
+        "project": "faqzap",
+        "tags": ["ux", "product", "humanized", "user-control"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "OrchaI é o orquestrador de IA do Marcus — usa conceito de 'sessões' com múltiplos modelos. Localizado em /projetos-DEV/orchai/. OrchaI-vision é componente paralelo em /projetos-DEV/orchai-vision/.",
+      "type": "context",
+      "metadata": {
+        "project": "orchai",
+        "tags": ["orchestration", "multi-model", "vision"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Hermes é CLI de chat do Marcus. Comando /model foi REMOVIDO intencionalmente (commit 9783c9d5, 25/03/2026). /provider é read-only. Para trocar modelo: 'hermes model' (fora de sessão), 'hermes chat -m <modelo>', ou 'hermes config set model <modelo>'. NÃO há mais troca mid-sessão via slash command.",
+      "type": "warning",
+      "metadata": {
+        "project": "hermes",
+        "tags": ["cli", "model-switching", "breaking-change"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Firecrawl self-hosted: rodando em http://localhost:3002 com BULL_AUTH_KEY=changeme-secure-this-key. Scripts: ~/firecrawl/start-firecrawl.sh e stop-firecrawl.sh. REGRA: usar Firecrawl para toda pesquisa web/scraping, NÃO browser delegates.",
+      "type": "context",
+      "metadata": {
+        "project": "firecrawl",
+        "tags": ["web-scraping", "self-hosted", "local-service"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Preferências do Marcus: trabalho autônomo sem interrupções, validação visual antes de afirmar correções. Detalhista com UI/VST. GitHub: markusdias. Principal projeto: FaqZap. Foco no essencial, não em ruído. UX honesta — nomear features pelo comportamento real.",
+      "type": "context",
+      "metadata": {
+        "project": "global",
+        "tags": ["user-preferences", "marcus", "workflow"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Scout-First Protocol (obrigatório): antes de qualquer feature nova: (1) pesquisar docs e repos existentes, (2) scout GitHub para implementações similares, (3) comparar existente vs gap, (4) só então propor. Se solução existe, ADAPTAR — nunca reinventar.",
+      "type": "learning",
+      "metadata": {
+        "project": "global",
+        "tags": ["methodology", "research", "workflow-rule"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Multi-Agent Collaboration Framework obrigatório quando 2+ agentes trabalham em paralelo: criar AGENT_COLLABORATION.md + collab-matrix.json + DECISION_LOG.md. Diário: update decision log + prever conflitos. Pré-merge: cross-review + integration tests. 8 regras em ~/.claude/GLOBAL_COLLABORATION_FRAMEWORK.md.",
+      "type": "learning",
+      "metadata": {
+        "project": "global",
+        "tags": ["multi-agent", "collaboration", "framework"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Quando criar skill: para tarefas repetíveis com contexto estável. Quando criar agent: para orquestração de múltiplas skills/decisões. Skills são thin layers sobre conhecimento. Agents são orquestradores ativos com lógica condicional.",
+      "type": "learning",
+      "metadata": {
+        "project": "global",
+        "tags": ["skills", "agents", "architecture-decision"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "claude-improvement: sistema de memória semântica via MemoryGraph MCP. Localizado em /Volumes/HDextMacMini/projetos-DEV/claude-improvement/. Stack: SQLite+MemoryGraph (Phase 1) → Neo4j (Phase 2). Skills: memory-graph-suggester, semantic-search-agent, memory-audit-validator. Agent: memory-orchestrator. 100% framework-agnostic.",
+      "type": "context",
+      "metadata": {
+        "project": "claude-improvement",
+        "tags": ["memory", "mcp", "semantic", "self-referencing"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Decisão arquitetônica crítica: MCP delegation > embedding. Skills apontam para servidor MCP externo (localhost stdio), nunca embutem ferramentas. Upgrades são independentes. Token overhead: 50 tokens/session (vs 650 embedded) = 92% redução.",
+      "type": "decision",
+      "metadata": {
+        "project": "claude-improvement",
+        "tags": ["mcp", "architecture", "tokens", "performance"],
+        "source": "seed-memories"
+      }
+    },
+    {
+      "content": "Ferramentas externas (qmd, grafos, databases) NÃO devem ser duplicadas em skills/agents. Skills devem apenas SUGERIR instalação e delegar via MCP. Motivo: ferramentas externas se atualizam continuamente — embutir = ficar obsoleto. Razão confirmada pelo Marcus em 2026-04-13.",
+      "type": "decision",
+      "metadata": {
+        "project": "claude-improvement",
+        "tags": ["architecture-principle", "external-tools", "delegation"],
+        "source": "seed-memories"
+      }
+    }
+  ]
+}
