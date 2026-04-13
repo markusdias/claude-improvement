@@ -199,9 +199,44 @@ assert_file "MCP: claude-mcp-config.json" "$PROJECT_DIR/mcp-configs/claude-mcp-c
 assert_executable "install.sh é executável"      "$PROJECT_DIR/mcp-configs/install.sh"
 assert_executable "health-check.sh é executável" "$PROJECT_DIR/mcp-configs/health-check.sh"
 
-# 1.8 Scripts
-assert_file       "Script: weekly-report.sh"      "$PROJECT_DIR/scripts/weekly-report.sh"
-assert_executable "weekly-report.sh é executável" "$PROJECT_DIR/scripts/weekly-report.sh"
+# 1.8 Scripts — Core
+assert_file       "Script: weekly-report.sh"       "$PROJECT_DIR/scripts/weekly-report.sh"
+assert_executable "weekly-report.sh é executável"  "$PROJECT_DIR/scripts/weekly-report.sh"
+
+# 1.8.1 Scripts — Production Ready (novos)
+assert_file       "Script: install-to-claude.sh"        "$PROJECT_DIR/scripts/install-to-claude.sh"
+assert_executable "install-to-claude.sh é executável"   "$PROJECT_DIR/scripts/install-to-claude.sh"
+assert_file       "Script: uninstall-from-claude.sh"    "$PROJECT_DIR/scripts/uninstall-from-claude.sh"
+assert_executable "uninstall-from-claude.sh é executável" "$PROJECT_DIR/scripts/uninstall-from-claude.sh"
+assert_file       "Script: status.sh"                   "$PROJECT_DIR/scripts/status.sh"
+assert_executable "status.sh é executável"              "$PROJECT_DIR/scripts/status.sh"
+assert_file       "Script: backup-memory.sh"            "$PROJECT_DIR/scripts/backup-memory.sh"
+assert_executable "backup-memory.sh é executável"       "$PROJECT_DIR/scripts/backup-memory.sh"
+assert_file       "Script: restore-memory.sh"           "$PROJECT_DIR/scripts/restore-memory.sh"
+assert_executable "restore-memory.sh é executável"      "$PROJECT_DIR/scripts/restore-memory.sh"
+assert_file       "Script: migrate-flat-memory.sh"      "$PROJECT_DIR/scripts/migrate-flat-memory.sh"
+assert_executable "migrate-flat-memory.sh é executável" "$PROJECT_DIR/scripts/migrate-flat-memory.sh"
+assert_file       "Script: seed-memories.sh"            "$PROJECT_DIR/scripts/seed-memories.sh"
+assert_executable "seed-memories.sh é executável"       "$PROJECT_DIR/scripts/seed-memories.sh"
+assert_file       "Script: seed-from-projects.sh"       "$PROJECT_DIR/scripts/seed-from-projects.sh"
+assert_executable "seed-from-projects.sh é executável"  "$PROJECT_DIR/scripts/seed-from-projects.sh"
+assert_file       "Script: benchmark.sh"                "$PROJECT_DIR/scripts/benchmark.sh"
+assert_executable "benchmark.sh é executável"           "$PROJECT_DIR/scripts/benchmark.sh"
+
+# 1.8.2 Python test script
+assert_file       "Test: test-mcp-operations.py"        "$PROJECT_DIR/tests/test-mcp-operations.py"
+assert_executable "test-mcp-operations.py é executável" "$PROJECT_DIR/tests/test-mcp-operations.py"
+
+# 1.8.3 Examples & Seeds
+assert_dir        "Dir: examples/"                      "$PROJECT_DIR/examples"
+assert_file       "Examples: seed-memories.json"        "$PROJECT_DIR/examples/seed-memories.json"
+assert_file       "Examples: README.md"                 "$PROJECT_DIR/examples/README.md"
+
+# 1.8.4 Production docs
+assert_file       "Doc: ARCHITECTURE.md"                "$PROJECT_DIR/docs/ARCHITECTURE.md"
+assert_file       "Doc: INTEGRATION_GUIDE.md"           "$PROJECT_DIR/docs/INTEGRATION_GUIDE.md"
+assert_file       "Doc: PERFORMANCE.md"                 "$PROJECT_DIR/docs/PERFORMANCE.md"
+assert_file       "Doc: CHANGELOG.md"                   "$PROJECT_DIR/CHANGELOG.md"
 
 # 1.9 Git
 assert_dir  "Git: repositório inicializado"  "$PROJECT_DIR/.git"
@@ -387,6 +422,169 @@ assert_contains "Skill 3 nunca deleta sem confirmação" "$SKILL3" "confirmaçã
 # 4.6 Agent tem métricas de sucesso
 assert_contains "Agent tem métricas" "$AGENT_FILE" "Métricas de Sucesso"
 assert_contains "Agent tem target de token budget" "$AGENT_FILE" "250 tokens"
+
+# ============================================================
+# SUITE 5: PRODUCTION-READY VALIDATION
+# ============================================================
+
+suite_header "5" "Production-Ready Tests — Scripts e Docs Válidos"
+
+# 5.1 Scripts de produção têm shebang bash
+for script in install-to-claude.sh uninstall-from-claude.sh status.sh \
+              backup-memory.sh restore-memory.sh migrate-flat-memory.sh \
+              seed-memories.sh seed-from-projects.sh benchmark.sh; do
+  SCRIPT_FILE="$PROJECT_DIR/scripts/$script"
+  if [ -f "$SCRIPT_FILE" ]; then
+    FIRST_LINE=$(head -1 "$SCRIPT_FILE")
+    if [[ "$FIRST_LINE" == "#!/bin/bash"* ]] || [[ "$FIRST_LINE" == "#!/usr/bin/env bash"* ]]; then
+      test_pass "Script $script tem shebang bash"
+    else
+      test_fail "Script $script tem shebang bash" "First line: $FIRST_LINE"
+    fi
+  fi
+done
+
+# 5.2 Validação de sintaxe bash (bash -n)
+for script in install-to-claude.sh uninstall-from-claude.sh status.sh \
+              backup-memory.sh restore-memory.sh migrate-flat-memory.sh \
+              seed-memories.sh seed-from-projects.sh benchmark.sh weekly-report.sh; do
+  SCRIPT_FILE="$PROJECT_DIR/scripts/$script"
+  if [ -f "$SCRIPT_FILE" ]; then
+    if bash -n "$SCRIPT_FILE" 2>/dev/null; then
+      test_pass "Script $script: sintaxe válida"
+    else
+      test_fail "Script $script: sintaxe válida" "bash -n falhou"
+    fi
+  fi
+done
+
+# 5.3 Python test script tem sintaxe válida
+TEST_PY="$PROJECT_DIR/tests/test-mcp-operations.py"
+if [ -f "$TEST_PY" ]; then
+  if python3.11 -m py_compile "$TEST_PY" 2>/dev/null; then
+    test_pass "test-mcp-operations.py: sintaxe Python válida"
+  else
+    test_fail "test-mcp-operations.py: sintaxe Python válida" "py_compile falhou"
+  fi
+fi
+
+# 5.4 seed-memories.json é JSON válido
+SEED_FILE="$PROJECT_DIR/examples/seed-memories.json"
+if [ -f "$SEED_FILE" ]; then
+  if python3 -c "import json; json.load(open('$SEED_FILE'))" 2>/dev/null; then
+    test_pass "seed-memories.json: JSON válido"
+
+    # Contar memórias
+    COUNT=$(python3 -c "import json; print(len(json.load(open('$SEED_FILE')).get('memories', [])))" 2>/dev/null)
+    if [ "$COUNT" -ge 5 ]; then
+      test_pass "seed-memories.json tem ≥5 memórias ($COUNT)"
+    else
+      test_fail "seed-memories.json tem ≥5 memórias" "Apenas $COUNT encontradas"
+    fi
+
+    # Validar estrutura de uma memória
+    if python3 -c "
+import json
+data = json.load(open('$SEED_FILE'))
+for m in data['memories']:
+    assert 'content' in m, 'content missing'
+    assert 'type' in m, 'type missing'
+    assert 'metadata' in m, 'metadata missing'
+" 2>/dev/null; then
+      test_pass "seed-memories.json: estrutura válida (content/type/metadata)"
+    else
+      test_fail "seed-memories.json: estrutura válida" "campos obrigatórios ausentes"
+    fi
+  else
+    test_fail "seed-memories.json: JSON válido" "Parse error"
+  fi
+fi
+
+# 5.5 claude-mcp-config.json é JSON válido
+MCP_JSON="$PROJECT_DIR/mcp-configs/claude-mcp-config.json"
+if [ -f "$MCP_JSON" ]; then
+  if python3 -c "import json; json.load(open('$MCP_JSON'))" 2>/dev/null; then
+    test_pass "claude-mcp-config.json: JSON válido"
+  else
+    test_fail "claude-mcp-config.json: JSON válido" "Parse error"
+  fi
+fi
+
+# 5.6 CHANGELOG.md tem estrutura Keep-a-Changelog
+CHANGELOG="$PROJECT_DIR/CHANGELOG.md"
+if [ -f "$CHANGELOG" ]; then
+  assert_contains "CHANGELOG tem formato Keep a Changelog" "$CHANGELOG" "Keep a Changelog"
+  assert_contains "CHANGELOG tem versão Unreleased" "$CHANGELOG" "Unreleased"
+  assert_contains "CHANGELOG usa Semantic Versioning" "$CHANGELOG" "Semantic Versioning"
+fi
+
+# 5.7 README tem seções essenciais
+if [ -f "$PROJECT_DIR/README.md" ]; then
+  assert_contains "README tem 'One-Liner Install'" "$PROJECT_DIR/README.md" "One-Liner Install\|install"
+  assert_contains "README tem arquitetura explicada" "$PROJECT_DIR/README.md" "How It Works\|Architecture"
+  assert_contains "README tem estrutura de repositório" "$PROJECT_DIR/README.md" "Repository Structure\|Project Structure"
+  assert_contains "README tem troubleshooting" "$PROJECT_DIR/README.md" "Troubleshooting"
+fi
+
+# 5.8 Installer script suporta --dry-run
+INSTALL_SCRIPT="$PROJECT_DIR/scripts/install-to-claude.sh"
+if [ -f "$INSTALL_SCRIPT" ]; then
+  assert_contains "install-to-claude.sh suporta --dry-run" "$INSTALL_SCRIPT" "dry.run\|DRY_RUN"
+  assert_contains "install-to-claude.sh suporta --copy" "$INSTALL_SCRIPT" "\-\-copy"
+fi
+
+# 5.9 Status script suporta formatos múltiplos
+STATUS_SCRIPT="$PROJECT_DIR/scripts/status.sh"
+if [ -f "$STATUS_SCRIPT" ]; then
+  assert_contains "status.sh suporta --json" "$STATUS_SCRIPT" "\-\-json"
+  assert_contains "status.sh suporta --short" "$STATUS_SCRIPT" "\-\-short"
+fi
+
+# 5.10 Docs referenciam uns aos outros
+if [ -f "$PROJECT_DIR/docs/INTEGRATION_GUIDE.md" ]; then
+  assert_contains "INTEGRATION_GUIDE referencia ARCHITECTURE" \
+    "$PROJECT_DIR/docs/INTEGRATION_GUIDE.md" "ARCHITECTURE"
+  assert_contains "INTEGRATION_GUIDE referencia PERFORMANCE" \
+    "$PROJECT_DIR/docs/INTEGRATION_GUIDE.md" "PERFORMANCE"
+fi
+
+if [ -f "$PROJECT_DIR/docs/ARCHITECTURE.md" ]; then
+  assert_contains "ARCHITECTURE explica MCP stdio" \
+    "$PROJECT_DIR/docs/ARCHITECTURE.md" "stdio"
+  assert_contains "ARCHITECTURE explica fallback" \
+    "$PROJECT_DIR/docs/ARCHITECTURE.md" "Fallback\|fallback"
+fi
+
+# 5.11 install-to-claude.sh funciona em dry-run
+if [ -x "$PROJECT_DIR/scripts/install-to-claude.sh" ]; then
+  if "$PROJECT_DIR/scripts/install-to-claude.sh" --dry-run &>/dev/null; then
+    test_pass "install-to-claude.sh --dry-run executa sem erro"
+  else
+    test_fail "install-to-claude.sh --dry-run executa sem erro" "Exit code != 0"
+  fi
+fi
+
+# 5.12 status.sh funciona em --short
+if [ -x "$PROJECT_DIR/scripts/status.sh" ]; then
+  if "$PROJECT_DIR/scripts/status.sh" --short &>/dev/null; then
+    test_pass "status.sh --short executa sem erro"
+  else
+    test_fail "status.sh --short executa sem erro" "Exit code != 0"
+  fi
+fi
+
+# 5.13 Skills são framework-agnostic (sem GSD references)
+if grep -rq "gsd\|GSD" "$PROJECT_DIR/skills/" 2>/dev/null; then
+  test_fail "Skills são framework-agnostic" "Referências a GSD encontradas"
+else
+  test_pass "Skills são framework-agnostic (sem GSD)"
+fi
+
+if grep -rq "gsd\|GSD" "$PROJECT_DIR/agents/" 2>/dev/null; then
+  test_fail "Agents são framework-agnostic" "Referências a GSD encontradas"
+else
+  test_pass "Agents são framework-agnostic (sem GSD)"
+fi
 
 fi  # end of STRUCTURAL_ONLY bypass
 
