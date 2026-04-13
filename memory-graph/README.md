@@ -29,12 +29,16 @@ A production-ready system that gives Claude Code **persistent semantic memory** 
 ```bash
 git clone https://github.com/markusdias/claude-improvement && \
   cd claude-improvement/memory-graph && \
-  ./mcp-configs/install.sh && \
-  ./scripts/install-to-claude.sh && \
-  ./scripts/status.sh
+  ./install-all.sh
 ```
 
-**Prerequisites:** macOS, Python 3.10+ (or `brew install python@3.11`), [uv](https://github.com/astral-sh/uv), Claude CLI.
+Isso instala **tudo** automaticamente:
+1. `memorygraphMCP` (via uv — instala uv se necessário)
+2. Registra MCP no Claude Code (`--scope user`)
+3. Skills e Agents em `~/.claude/`
+4. Hook `memory_context_injector.py` em `~/.claude/hooks/`
+
+**Pré-requisitos detectados automaticamente:** Python 3.10+ (instala via brew se necessário), uv (instala automaticamente), Claude CLI.
 
 ---
 
@@ -90,21 +94,49 @@ Claude Code session
 |-------|---------|
 | `memory-orchestrator` | Session/task/end flows, token budget enforcement |
 
-### Scripts
+### Bootstrap Engine (mcp-server/)
 | Script | What it does |
 |--------|--------------|
-| `scripts/install-to-claude.sh` | Install skills globally (`~/.claude/`) |
-| `scripts/uninstall-from-claude.sh` | Clean removal |
-| `scripts/status.sh` | Unified dashboard (human/JSON/short) |
-| `scripts/weekly-report.sh` | Sprint review automation |
-| `scripts/benchmark.sh` | Performance measurement |
-| `scripts/backup-memory.sh` | Export memories to JSON/SQLite |
-| `scripts/restore-memory.sh` | Restore from backup |
-| `scripts/migrate-flat-memory.sh` | Import from `~/.claude/projects/*/memory/*.md` |
-| `scripts/seed-memories.sh` | Bootstrap initial context |
-| `scripts/seed-from-projects.sh` | Auto-detect projects and seed contexts |
-| `mcp-configs/install.sh` | Install MemoryGraph MCP server |
-| `mcp-configs/health-check.sh` | Validate environment (7 checks) |
+| `mcp-server/bootstrap_project.py` | Bootstrap qualquer projeto: extrai memories de git/docs/código |
+| `mcp-server/ingest_engine.py` | Extrai memories: tipo invariant, decision, pattern, warning |
+| `mcp-server/wiki_generator.py` | Gera wiki Markdown + file-map.json + rules/{domain}.md |
+
+**Uso:**
+```python
+from mcp_server.bootstrap_project import bootstrap_project, sync_project
+
+# Bootstrap completo de um projeto
+result = bootstrap_project('/path/to/project', save_wiki=True, mode='retroactive')
+
+# Sync incremental (novos commits)
+result = sync_project('/path/to/project')
+```
+
+### Instalação
+| Script | What it does |
+|--------|--------------|
+| `install-all.sh` | **Instalação completa** (MCP + skills + agents + hooks) |
+| `scripts/install-to-claude.sh` | Instala só skills e agents em `~/.claude/` |
+| `scripts/uninstall-from-claude.sh` | Remoção limpa |
+| `mcp-configs/install.sh` | Instala só o MemoryGraph MCP |
+| `mcp-configs/health-check.sh` | Valida ambiente (7 verificações) |
+
+### Utilitários
+| Script | What it does |
+|--------|--------------|
+| `scripts/status.sh` | Dashboard unificado (human/JSON/short) |
+| `scripts/weekly-report.sh` | Automação de sprint review |
+| `scripts/benchmark.sh` | Medição de performance |
+| `scripts/backup-memory.sh` | Exportar memories para JSON/SQLite |
+| `scripts/restore-memory.sh` | Restaurar de backup |
+| `scripts/migrate-flat-memory.sh` | Importar de `~/.claude/projects/*/memory/*.md` |
+| `scripts/seed-memories.sh` | Bootstrap de contexto inicial |
+| `scripts/seed-from-projects.sh` | Auto-detectar projetos e semear contextos |
+
+### Hook Automático
+| Arquivo | What it does |
+|---------|--------------|
+| `hooks/memory_context_injector.py` | Injeta context relevante antes de cada resposta |
 
 ### Tests
 | Suite | Coverage |
@@ -120,27 +152,37 @@ Run: `./tests/run-all.sh`
 
 ## Typical Workflow
 
-1. **One-time setup:**
+1. **One-time setup (qualquer máquina):**
    ```bash
-   ./mcp-configs/install.sh
-   ./scripts/install-to-claude.sh
-   ./scripts/seed-memories.sh
+   git clone https://github.com/markusdias/claude-improvement
+   cd claude-improvement/memory-graph
+   ./install-all.sh
+   # Reinicie Claude Code
    ```
 
-2. **Daily:** Just use Claude Code normally. Memory happens automatically:
-   - Start session → orchestrator loads project context
-   - Work on task → relevant memories surface
-   - Solve something new → orchestrator stores learning
+2. **Bootstrap de um novo projeto:**
+   ```bash
+   cd mcp-server
+   python3 -c "
+   from bootstrap_project import bootstrap_project
+   bootstrap_project('/path/to/meu-projeto', save_wiki=True, mode='retroactive')
+   "
+   # Resultado: projeto/wiki/ criado, CLAUDE.md injetado, memorygraph populado
+   ```
 
-3. **Weekly (Friday):**
+3. **Daily:** Use Claude Code normalmente. Memória acontece automaticamente:
+   - Abrir sessão → hook injeta contexto relevante
+   - Trabalhar na tarefa → memories da wiki disponíveis
+   - Commit novo → `sync_project()` atualiza wiki + memorygraph
+
+4. **Sync incremental (após commits):**
+   ```bash
+   python3 -c "from bootstrap_project import sync_project; sync_project('/path/to/meu-projeto')"
+   ```
+
+5. **Weekly (sexta-feira):**
    ```bash
    ./scripts/weekly-report.sh
-   ```
-
-4. **Monthly:**
-   ```bash
-   ./scripts/backup-memory.sh
-   ./scripts/benchmark.sh
    ```
 
 ---
@@ -286,6 +328,6 @@ MIT — use freely, modify freely, no warranty.
 
 ---
 
-**Status:** 🚀 **Phase 1 Complete** — Ready for production use  
-**Next:** Phase 2 (advanced search, cross-project learning)  
+**Status:** 🚀 **Phase 2 Complete** — Loop fechado: bootstrap → wiki → contexto automático  
+**Próximo:** Phase 3 (bootstrap CLI, cross-project learning, search semântico avançado)  
 **Owner:** [@markusdias](https://github.com/markusdias)
