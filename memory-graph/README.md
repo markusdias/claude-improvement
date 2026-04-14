@@ -45,38 +45,46 @@ Isso instala **tudo** automaticamente:
 ## How It Works
 
 ```
+memorygraph bootstrap /path/to/project
+      │
+      ├── GitAnalyzer      → decisões, padrões, invariantes do git history
+      ├── DocsAnalyzer     → README, ARCHITECTURE, CHANGELOG, CLAUDE.md
+      └── CodeSignalAnalyzer → tech stack, Dockerfile, package.json
+              │
+              ▼ deduplica + extrai relacionamentos
+      ┌───────────────────────────┐
+      │  ~/.memorygraph/          │
+      │  memories.db  (SQLite)    │  ← banco global, todos os projetos
+      └───────────────────────────┘
+              │                          │
+              ▼                          ▼
+      projeto/wiki/              projeto/CLAUDE.md
+        index.md                   (seção Knowledge Base
+        concepts/*.md               injetada automaticamente)
+        decisions/*.md
+        warnings/*.md
+        rules/*.md
+        file-map.json
+
 Claude Code session
       │
-      ▼
-┌──────────────────────┐
-│ memory-orchestrator  │  ← Agent: decides when/how to use memory
-│   (your decisions)   │
-└──────────┬───────────┘
-           │ coordinates
-           ▼
-┌──────────────────────┐
-│ Skills (3)           │
-│  • graph-suggester   │  ← Health check + install suggestions
-│  • semantic-search   │  ← Recall + find_related + filtered search
-│  • audit-validator   │  ← Weekly audits + decay detection
-└──────────┬───────────┘
-           │ stdio MCP
-           ▼
-┌──────────────────────┐
-│ memorygraphMCP       │  ← External Python tool (managed by Claude Code)
-│   v0.12.4            │
-└──────────┬───────────┘
-           │
-           ▼
-   ~/.memorygraph/memory.db  (SQLite, local)
+      ├── Hook automático (UserPromptSubmit)
+      │   └── injeta top-3 memories relevantes como contexto
+      │
+      └── MCP tools (memorygraph)
+          ├── store_memory / recall_memories / search_memories
+          ├── get_memory / update_memory
+          ├── get_related_memories / create_relationship
+          ├── contextual_search
+          └── get_stats
 ```
 
-**Key architectural decisions:**
-- ✅ **Delegation, not embedding** — skills point to external tool, never embed it
-- ✅ **stdio MCP, not HTTP** — Claude Code manages process lifecycle
-- ✅ **SQLite Phase 1** — clear upgrade path to Neo4j if needed
-- ✅ **No vendor lock-in** — all data is yours, locally
-- ✅ **Graceful fallback** — never blocks tasks if MCP is down
+**Decisões arquiteturais:**
+- ✅ **stdio MCP, não HTTP** — Claude Code gerencia o processo
+- ✅ **SQLite local** — zero cloud, dados seus
+- ✅ **Banco global** (`~/.memorygraph/memories.db`) — um banco, todos os projetos, isolados por tag
+- ✅ **Wiki em Markdown** — legível, versionável, editável por humanos
+- ✅ **Fallback gracioso** — nunca bloqueia a tarefa se o MCP estiver down
 
 ---
 
@@ -94,23 +102,15 @@ Claude Code session
 |-------|---------|
 | `memory-orchestrator` | Session/task/end flows, token budget enforcement |
 
-### Bootstrap Engine (mcp-server/)
-| Script | What it does |
-|--------|--------------|
-| `mcp-server/bootstrap_project.py` | Bootstrap qualquer projeto: extrai memories de git/docs/código |
-| `mcp-server/ingest_engine.py` | Extrai memories: tipo invariant, decision, pattern, warning |
-| `mcp-server/wiki_generator.py` | Gera wiki Markdown + file-map.json + rules/{domain}.md |
-
-**Uso:**
-```python
-from mcp_server.bootstrap_project import bootstrap_project, sync_project
-
-# Bootstrap completo de um projeto
-result = bootstrap_project('/path/to/project', save_wiki=True, mode='retroactive')
-
-# Sync incremental (novos commits)
-result = sync_project('/path/to/project')
-```
+### Bootstrap Engine (memorygraph/)
+| Módulo | O que faz |
+|--------|-----------|
+| `memorygraph/bootstrap_project.py` | Orquestra o bootstrap: ingest → dedup → relacionamentos → wiki → DB |
+| `memorygraph/ingest_engine.py` | Extrai memories por tipo: `decision`, `pattern`, `warning`, `invariant`, `context` |
+| `memorygraph/wiki_generator.py` | Gera wiki Markdown + `file-map.json` + `rules/{domain}.md` |
+| `memorygraph/database.py` | SQLite layer — `~/.memorygraph/memories.db` |
+| `memorygraph/server.py` | MCP stdio server com 9 tools |
+| `memorygraph/cli.py` | CLI: `bootstrap` / `sync` / `import` / `status` / `serve` |
 
 ### Instalação
 | Script | What it does |
@@ -150,40 +150,178 @@ Run: `./tests/run-all.sh`
 
 ---
 
-## Typical Workflow
+## Uso no Claude Code
 
-1. **One-time setup (qualquer máquina):**
-   ```bash
-   git clone https://github.com/markusdias/claude-improvement
-   cd claude-improvement/memory-graph
-   ./install-all.sh
-   # Reinicie Claude Code
-   ```
+### Passo 1 — Instalar uma vez (global)
 
-2. **Bootstrap de um novo projeto:**
-   ```bash
-   cd mcp-server
-   python3 -c "
-   from bootstrap_project import bootstrap_project
-   bootstrap_project('/path/to/meu-projeto', save_wiki=True, mode='retroactive')
-   "
-   # Resultado: projeto/wiki/ criado, CLAUDE.md injetado, memorygraph populado
-   ```
+```bash
+git clone https://github.com/markusdias/claude-improvement && \
+  cd claude-improvement/memory-graph && \
+  ./install-all.sh
+```
 
-3. **Daily:** Use Claude Code normalmente. Memória acontece automaticamente:
-   - Abrir sessão → hook injeta contexto relevante
-   - Trabalhar na tarefa → memories da wiki disponíveis
-   - Commit novo → `sync_project()` atualiza wiki + memorygraph
+Reinicie o Claude Code. Verifique:
 
-4. **Sync incremental (após commits):**
-   ```bash
-   python3 -c "from bootstrap_project import sync_project; sync_project('/path/to/meu-projeto')"
-   ```
+```bash
+claude mcp list | grep memorygraph
+# memorygraph: memorygraph  - ✓ Connected
+```
 
-5. **Weekly (sexta-feira):**
-   ```bash
-   ./scripts/weekly-report.sh
-   ```
+---
+
+### Passo 2 — Bootstrap do projeto (uma vez por projeto)
+
+```bash
+memorygraph bootstrap /caminho/do/seu/projeto
+```
+
+O que acontece:
+
+```
+[Bootstrap] Starting retroactive bootstrap of meu-projeto
+[Ingest] Analyzing git history (last 12 months)...
+  ✓ Git: 87 memories extracted
+  ✓ Docs: 3 memories extracted
+  ✓ Code: 5 memories extracted
+[Compile] Processing 95 raw memories...
+  ✓ Deduplicated: 95 → 72 memories
+  ✓ Relationships: 43 created
+[Wiki] Generating markdown files...
+  ✓ Wiki generated: 18 files written to meu-projeto/wiki/
+  ✓ Updated Knowledge Base section in CLAUDE.md
+  ✓ MCP: 72 memories imported, 0 skipped (memory.db)
+
+✅ Bootstrap complete in 4.2s
+```
+
+**Estrutura criada no projeto:**
+
+```
+meu-projeto/
+├── wiki/
+│   ├── index.md              ← mapa de todos os domínios
+│   ├── log.md                ← histórico de bootstraps
+│   ├── concepts/
+│   │   ├── auth.md           ← decisões e padrões de autenticação
+│   │   ├── database.md       ← migrações, schemas, pitfalls
+│   │   └── api.md            ← endpoints, middleware, contratos
+│   ├── decisions/
+│   │   └── architecture.md   ← ADRs gerados do git history
+│   ├── warnings/
+│   │   └── issues.md         ← bugs conhecidos e riscos
+│   └── rules/
+│       └── auth.md           ← regras que devem ser mantidas
+├── CLAUDE.md                 ← seção "Knowledge Base" injetada
+└── .memory-graph-state.json  ← estado do último bootstrap (não commitar)
+```
+
+**Seção injetada no `CLAUDE.md` do projeto:**
+
+```markdown
+## Knowledge Base (wiki/)
+Este projeto tem contexto semântico gerado automaticamente em `wiki/`.
+
+Antes de qualquer tarefa significativa:
+1. `wiki/warnings/issues.md` — bugs críticos conhecidos (ler sempre)
+2. `wiki/index.md` — mapa de domínios
+3. Domínios disponíveis: auth, database, api, deploy
+
+Use `mcp__memorygraph__contextual_search` com palavras-chave da tarefa.
+```
+
+---
+
+### Passo 3 — Uso diário (automático)
+
+O hook `memory_context_injector.py` detecta se o projeto tem `wiki/` e injeta automaticamente as memories mais relevantes antes de cada resposta — sem você precisar fazer nada.
+
+**Exemplo:** você digita `"por que o JWT está falhando?"` e o Claude recebe junto:
+
+```
+📚 Project context:
+
+1. JWT sem resourceId deixa board pessoal vazio (warning)
+   Verificar buildJwtPayload em routes/auth.ts. O campo resourceId é obrigatório...
+
+2. Auth middleware rewrite — compliance session tokens (decision)
+   Legal flagou armazenamento de tokens. Reescrita obrigatória antes de 2026-05...
+```
+
+---
+
+### Passo 4 — Consultas manuais no Claude Code
+
+Quando precisar de contexto específico, use as MCP tools diretamente no chat:
+
+```
+# Busca por palavra-chave (título ou conteúdo)
+mcp__memorygraph__recall_memories("JWT session token")
+
+# Busca por tags — mais precisa
+mcp__memorygraph__search_memories(tags=["auth"], project_id="meu-projeto")
+
+# Busca combinada: projeto + keyword
+mcp__memorygraph__contextual_search("migration bug", project_id="meu-projeto")
+
+# Ver o que tem no banco
+mcp__memorygraph__get_stats()
+
+# Buscar relacionados a um ID
+mcp__memorygraph__get_related_memories(id="a1b2c3d4e5f6", depth=2)
+```
+
+---
+
+### Passo 5 — Sync incremental (após novos commits)
+
+```bash
+memorygraph sync /caminho/do/projeto
+```
+
+Detecta apenas os commits novos desde o último bootstrap e atualiza wiki + banco:
+
+```
+[Sync] Detected 5 new commits since abc1234
+[Sync] Extracted 3 memories from new commits
+[Wiki] Updating concept pages for new memories...
+  ✓ Updated 2 concept pages
+  ✓ MCP: 3 memories imported to memory.db
+
+✅ Sync complete in 0.8s
+```
+
+---
+
+### Outros comandos CLI
+
+```bash
+# Ver estatísticas do banco global
+memorygraph status
+
+# Ver estatísticas filtradas por projeto
+memorygraph status /caminho/do/projeto
+
+# Importar memories manualmente (formato JSON)
+memorygraph import --input memories.json --skip-duplicates
+
+# Forçar re-bootstrap completo
+memorygraph sync /caminho/do/projeto --force
+```
+
+---
+
+### O que commitar no git?
+
+```gitignore
+# Adicionar ao .gitignore do projeto
+.memory-graph-state.json
+```
+
+O `wiki/` você decide:
+- **Commitar** → histórico semântico versionado, útil para equipes
+- **Não commitar** → mais leve, regenerado com `memorygraph bootstrap`
+
+O banco `~/.memorygraph/memories.db` é local, nunca vai para o git.
 
 ---
 

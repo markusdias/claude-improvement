@@ -11,11 +11,8 @@ import json
 from pathlib import Path
 from datetime import datetime
 
-# Add parent directory to path for imports
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from bootstrap_project import bootstrap_project, sync_project
-from utils import load_bootstrap_state, save_bootstrap_state
+from memorygraph.bootstrap_project import bootstrap_project, sync_project
+from memorygraph.utils import load_bootstrap_state, save_bootstrap_state
 
 
 def test_sync_project_first_run():

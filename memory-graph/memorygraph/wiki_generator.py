@@ -10,7 +10,7 @@ from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
 
-from ingest_engine import Memory, GitAnalyzer
+from .ingest_engine import Memory, GitAnalyzer
 
 
 class WikiGenerator:

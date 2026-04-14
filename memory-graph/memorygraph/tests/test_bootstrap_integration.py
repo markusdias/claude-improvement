@@ -7,11 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Add parent directory to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from bootstrap_project import bootstrap_project
-from wiki_generator import WikiGenerator
+from memorygraph.bootstrap_project import bootstrap_project
+from memorygraph.wiki_generator import WikiGenerator
 
 
 def test_bootstrap_faqzap_retroactive():
@@ -54,8 +51,8 @@ def test_bootstrap_faqzap_retroactive():
 def test_wiki_generation():
     """Test wiki markdown generation"""
 
-    from ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer
-    from bootstrap_project import BootstrapCompiler
+    from memorygraph.ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer
+    from memorygraph.bootstrap_project import BootstrapCompiler
 
     project_path = Path('/Volumes/HDextMacMini/projetos-DEV/faqzap')
 
@@ -120,7 +117,7 @@ def test_memory_by_source():
         print("⚠️  FaqZap not found, skipping source test")
         return True
 
-    from ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer
+    from memorygraph.ingest_engine import GitAnalyzer, DocsAnalyzer, CodeSignalAnalyzer
 
     git_mems = GitAnalyzer(str(project_path), depth_months=3).analyze()
     docs_mems = DocsAnalyzer(str(project_path)).analyze()
